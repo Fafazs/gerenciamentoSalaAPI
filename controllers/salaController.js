@@ -1,3 +1,4 @@
+// controllers/salaController.js
 const SalaModel = require('../models/salas');
 
 class SalaController {
@@ -7,16 +8,31 @@ class SalaController {
             const salas = await SalaModel.listarTodas();
             return res.json({
                 sucesso: true,
+                quantidade: salas.length,
                 dados: salas
             });
         } catch (erro) {
-            return res.status(500).json({ erro: "Erro ao buscar salas no banco de dados." });
+            console.error("Erro listarSalas:", erro);
+            return res.status(500).json({
+                erro: "Erro ao buscar salas no banco de dados.",
+                detalhe: erro.message
+            });
+        }
+    }
+
+    static async buscarSalaPorId(req, res) {
+        try {
+            const sala = await SalaModel.buscarPorId(req.params.id);
+            if (!sala) return res.status(404).json({ erro: "Sala não encontrada." });
+            return res.json({ sucesso: true, sala });
+        } catch (erro) {
+            return res.status(500).json({ erro: "Erro ao buscar sala.", detalhe: erro.message });
         }
     }
 
     // RF007: Criar uma nova sala
     static async criarSala(req, res) {
-        const { nome, capacidade } = req.body;
+        const { nome, capacidade, recursos } = req.body;
 
         if (!nome || capacidade === undefined || capacidade === null) {
             return res.status(400).json({ erro: "Campos obrigatórios: nome e capacidade." });
@@ -28,14 +44,43 @@ class SalaController {
         }
 
         try {
-            const id = await SalaModel.criar({ nome: nome.trim(), capacidade: capacidadeNum });
+            const id = await SalaModel.criar({
+                nome: nome.trim(),
+                capacidade: capacidadeNum,
+                recursos
+            });
             return res.status(201).json({
                 sucesso: true,
                 mensagem: "Sala criada com sucesso!",
+                criadoPor: req.user?.email,
                 sala: { id, nome: nome.trim(), capacidade: capacidadeNum }
             });
         } catch (erro) {
-            return res.status(500).json({ erro: "Erro ao cadastrar sala no banco de dados." });
+            console.error("Erro criarSala:", erro);
+            return res.status(500).json({
+                erro: "Erro ao cadastrar sala no banco de dados.",
+                detalhe: erro.message
+            });
+        }
+    }
+
+    // Atualizar sala
+    static async atualizarSala(req, res) {
+        const { id } = req.params;
+        const { nome, capacidade, ativa } = req.body;
+
+        try {
+            const salaAtualizada = await SalaModel.atualizar(Number(id), { nome, capacidade, ativa });
+            if (!salaAtualizada) {
+                return res.status(404).json({ erro: "Sala não encontrada." });
+            }
+            return res.json({
+                sucesso: true,
+                mensagem: "Sala atualizada com sucesso!",
+                sala: salaAtualizada
+            });
+        } catch (erro) {
+            return res.status(500).json({ erro: "Erro ao atualizar sala.", detalhe: erro.message });
         }
     }
 
@@ -62,14 +107,16 @@ class SalaController {
         } catch (erro) {
             console.error("Erro ao deletar sala:", erro.message);
 
-            // Código 23503 é violação de Foreign Key no PostgreSQL / Supabase
             if (erro.code === '23503' || (erro.message && erro.message.toLowerCase().includes('foreign key'))) {
                 return res.status(400).json({
                     erro: "Não é possível deletar esta sala pois existem reservas vinculadas a ela. Cancele ou remova as reservas primeiro."
                 });
             }
 
-            return res.status(500).json({ erro: "Erro ao deletar sala no banco de dados." });
+            return res.status(500).json({
+                erro: "Erro ao deletar sala no banco de dados.",
+                detalhe: erro.message
+            });
         }
     }
 }

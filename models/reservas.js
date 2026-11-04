@@ -1,6 +1,21 @@
+// models/reservas.js
 const supabase = require('../config/database');
 
 class ReservaModel {
+    static async listarTodas() {
+        const { data, error } = await supabase
+            .from('reservas')
+            .select('*, salas(nome)')
+            .order('inicio', { ascending: true });
+
+        if (error) throw error;
+
+        return (data || []).map(({ salas, ...reserva }) => ({
+            ...reserva,
+            nomeSala: salas?.nome || null
+        }));
+    }
+
     static async buscarPorId(id) {
         const { data, error } = await supabase
             .from('reservas')
@@ -55,7 +70,6 @@ class ReservaModel {
                         horaFechamento
                     )
                 `)
-                .eq('ativa', true)
                 .order('id', { ascending: true }),
 
             supabase
@@ -70,11 +84,15 @@ class ReservaModel {
         if (salasResponse.error) throw salasResponse.error;
         if (reservasResponse.error) throw reservasResponse.error;
 
-        // Filtra apenas o horário correspondente ao dia da semana consultado (0 = Dom ... 6 = Sáb)
-        const salasFormatadas = salasResponse.data.map(sala => {
+        const salasFormatadas = (salasResponse.data || []).map(sala => {
             const expedienteHoje = (sala.horarios_funcionamento || []).find(
                 h => Number(h.diaSemana) === Number(diaSemana)
-            ) || null;
+            ) || {
+                // Fallback padrão 08:00 às 18:00 caso não haja linha em horarios_funcionamento
+                diaSemana,
+                horaAbertura: '08:00:00',
+                horaFechamento: '18:00:00'
+            };
 
             return {
                 id: sala.id,
@@ -89,7 +107,7 @@ class ReservaModel {
             salas: salasFormatadas,
             reservas: reservasResponse.data || []
         };
-    };
+    }
 
     static async criar({ salaId, emailResponsavel, inicio, fim, titulo = null, descricao = null, status = 'PENDENTE' }) {
         const { data, error } = await supabase
@@ -158,21 +176,23 @@ class ReservaModel {
     }
 
     static async listarDisponibilidade30Dias() {
-        const hoje = new Date().toISOString();
-        const limite = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        // Pega desde o início do dia de hoje para não esconder reservas feitas para hoje mais cedo!
+        const inicioHoje = new Date();
+        inicioHoje.setHours(0, 0, 0, 0);
+        const hojeISO = inicioHoje.toISOString();
+        const limiteISO = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
 
         const { data, error } = await supabase
             .from('reservas')
             .select('*, salas(nome)')
-            .gte('inicio', hoje)
-            .lte('inicio', limite)
+            .gte('inicio', hojeISO)
+            .lte('inicio', limiteISO)
             .neq('status', 'CANCELADO')
             .order('inicio', { ascending: true });
 
         if (error) throw error;
 
-        // Mantém o mesmo formato "nomeSala" que o JOIN do SQLite retornava
-        return data.map(({ salas, ...reserva }) => ({
+        return (data || []).map(({ salas, ...reserva }) => ({
             ...reserva,
             nomeSala: salas?.nome || null
         }));

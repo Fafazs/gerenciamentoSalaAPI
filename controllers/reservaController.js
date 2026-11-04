@@ -17,19 +17,94 @@ function getGoogleCalendarClient() {
 }
 
 class ReservaController {
-    // RF001: Listar disponibilidade dos próximos 30 dias
+    
+    // ROTA GERAL: Formatação Elegante de Todas as Reservas
+    static async listarTodasReservas(req, res) {
+        try {
+            const reservasRaw = await ReservaModel.listarTodas();
+
+            const formatarReservaElegante = (r) => {
+                const dataInicioObj = new Date(r.inicio);
+                const dataFimObj = new Date(r.fim);
+
+                const dataFormatada = dataInicioObj.toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
+                
+                const horaInicio = dataInicioObj.toLocaleTimeString('pt-BR', { 
+                    timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' 
+                });
+                const horaFim = dataFimObj.toLocaleTimeString('pt-BR', { 
+                    timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' 
+                });
+
+                return {
+                    id: r.id,
+                    sala: r.nomeSala || `Sala ID: ${r.salaId}`,
+                    reservaDetalhes: {
+                        titulo: r.titulo,
+                        descricao: r.descricao,
+                        responsavel: r.emailResponsavel
+                    },
+                    agendamento: {
+                        data: dataFormatada,
+                        horario: `De ${horaInicio} até ${horaFim}`,
+                        statusGeral: r.status
+                    },
+                    sistema: {
+                        googleEventId: r.googleEventId || "Não sincronizado",
+                        criadorOriginalId: r.userId || "Sistema Legado"
+                    }
+                };
+            };
+
+            const reservasElegantes = reservasRaw.map(formatarReservaElegante);
+
+            return res.json({ 
+                sucesso: true, 
+                quantidade: reservasElegantes.length, 
+                resumo_reservas: reservasElegantes 
+            });
+        } catch (erro) {
+            return res.status(500).json({ erro: "Erro ao listar reservas.", detalhe: erro.message });
+        }
+    }
+
+    // RF001: Listar disponibilidade dos próximos 30 dias (TAMBÉM FORMATADO!)
     static async listarDisponibilidade(req, res) {
         try {
-            const reservas = await ReservaModel.listarDisponibilidade30Dias();
-            return res.json({ sucesso: true, quantidade: reservas.length, dados: reservas });
+            const reservasRaw = await ReservaModel.listarDisponibilidade30Dias();
+            
+            const formatarReservaElegante = (r) => {
+                const dataInicioObj = new Date(r.inicio);
+                const dataFimObj = new Date(r.fim);
+                const dataFormatada = dataInicioObj.toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
+                const horaInicio = dataInicioObj.toLocaleTimeString('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' });
+                const horaFim = dataFimObj.toLocaleTimeString('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' });
+
+                return {
+                    id: r.id,
+                    sala: r.nomeSala || `Sala ID: ${r.salaId}`,
+                    titulo: r.titulo,
+                    data: dataFormatada,
+                    horario: `${horaInicio} às ${horaFim}`
+                };
+            };
+
+            const reservasElegantes = reservasRaw.map(formatarReservaElegante);
+            
+            return res.json({ 
+                sucesso: true, 
+                quantidade: reservasElegantes.length, 
+                proximosAgendamentos: reservasElegantes 
+            });
         } catch (erro) {
-            return res.status(500).json({ erro: "Erro ao consultar disponibilidade no Supabase." });
+            return res.status(500).json({ erro: "Erro ao consultar disponibilidade.", detalhe: erro.message });
         }
     }
 
     // RF002 e RF005: Criar reserva
     static async criarReserva(req, res) {
-        const { salaId, emailResponsavel, inicio, fim, titulo, descricao } = req.body;
+        const { salaId, inicio, fim, titulo, descricao } = req.body;
+        const emailResponsavel = req.body.emailResponsavel || req.user?.email;
 
         if (!salaId || !emailResponsavel || !inicio || !fim) {
             return res.status(400).json({ erro: "Campos obrigatórios: salaId, emailResponsavel, inicio, fim." });
@@ -39,12 +114,7 @@ class ReservaController {
         const dataFim = new Date(fim);
 
         if (isNaN(dataInicio) || isNaN(dataFim) || dataFim <= dataInicio) {
-            return res.status(400).json({ erro: "Datas inválidas ou horário de fim anterior/igual ao início." });
-        }
-
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(emailResponsavel)) {
-            return res.status(400).json({ erro: "Formato do e-mail do responsável é inválido." });
+            return res.status(400).json({ erro: "Datas inválidas ou horário de fim anterior ao início." });
         }
 
         const isoInicio = dataInicio.toISOString();
@@ -52,14 +122,10 @@ class ReservaController {
 
         try {
             const sala = await SalaModel.buscarPorId(salaId);
-            if (!sala) {
-                return res.status(404).json({ erro: "Sala informada não existe." });
-            }
+            if (!sala) return res.status(404).json({ erro: "Sala informada não existe." });
 
             const conflito = await ReservaModel.verificarConflito(salaId, isoInicio, isoFim);
-            if (conflito) {
-                return res.status(409).json({ erro: "Conflito de horário: A sala já possui reserva ativa neste período." });
-            }
+            if (conflito) return res.status(409).json({ erro: "Conflito de horário: Sala já ocupada." });
 
             const reservaId = await ReservaModel.criar({
                 salaId: Number(salaId),
@@ -72,12 +138,10 @@ class ReservaController {
             });
 
             let googleEventId;
-
             if (temCredenciais) {
                 try {
                     const calendar = getGoogleCalendarClient();
                     const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
-
                     const googleResponse = await calendar.events.insert({
                         calendarId,
                         resource: {
@@ -90,13 +154,9 @@ class ReservaController {
                     googleEventId = googleResponse.data.id;
                 } catch (googleError) {
                     await ReservaModel.deletar(reservaId);
-                    return res.status(502).json({
-                        erro: "Falha na API do Google Calendar. Agendamento desfeito no banco.",
-                        detalhe: googleError.message
-                    });
+                    return res.status(502).json({ erro: "Falha no Google Calendar.", detalhe: googleError.message });
                 }
             } else {
-                console.warn("⚠️ [MODO SIMULAÇÃO] credentials.json não encontrado.");
                 googleEventId = `mock_google_id_${Date.now()}`;
             }
 
@@ -104,24 +164,11 @@ class ReservaController {
 
             return res.status(201).json({
                 sucesso: true,
-                mensagem: temCredenciais 
-                    ? "Reserva criada e sincronizada com o Google Calendar!" 
-                    : "Reserva criada no Supabase (Modo Simulação Google ativado).",
-                reserva: {
-                    id: reservaId,
-                    salaId: Number(salaId),
-                    emailResponsavel,
-                    titulo: titulo || `Reserva: ${sala.nome}`,
-                    inicio: isoInicio,
-                    fim: isoFim,
-                    googleEventId,
-                    status: 'CONFIRMADO'
-                }
+                mensagem: "Reserva criada com sucesso!",
+                reservaId
             });
-
         } catch (erro) {
-            console.error(erro);
-            return res.status(500).json({ erro: "Erro interno no servidor." });
+            return res.status(500).json({ erro: "Erro no servidor.", detalhe: erro.message });
         }
     }
 
@@ -129,148 +176,90 @@ class ReservaController {
     static async atualizarReserva(req, res) {
         const { id } = req.params;
         const { salaId, inicio, fim, titulo } = req.body;
-
         try {
             const idNumerico = Number(id);
             const reserva = await ReservaModel.buscarPorId(idNumerico);
-            if (!reserva) {
-                return res.status(404).json({ erro: "Reserva não encontrada." });
-            }
+            if (!reserva) return res.status(404).json({ erro: "Reserva não encontrada." });
 
             const novaSalaId = salaId ? Number(salaId) : reserva.salaId;
             const isoNovoInicio = inicio ? new Date(inicio).toISOString() : reserva.inicio;
             const isoNovoFim = fim ? new Date(fim).toISOString() : reserva.fim;
 
-            if (new Date(isoNovoFim) <= new Date(isoNovoInicio)) {
-                return res.status(400).json({ erro: "Horário de fim deve ser posterior ao início." });
-            }
-
             const conflito = await ReservaModel.verificarConflito(novaSalaId, isoNovoInicio, isoNovoFim, idNumerico);
-            if (conflito) {
-                return res.status(409).json({ erro: "Novo horário em conflito com outra reserva existente." });
-            }
+            if (conflito) return res.status(409).json({ erro: "Conflito com outra reserva existente." });
 
             if (temCredenciais && reserva.googleEventId && !reserva.googleEventId.startsWith('mock_')) {
                 try {
                     const calendar = getGoogleCalendarClient();
                     const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
-
                     await calendar.events.patch({
                         calendarId,
                         eventId: reserva.googleEventId,
-                        resource: {
-                            summary: titulo || reserva.titulo || `Reserva Atualizada`,
-                            start: { dateTime: isoNovoInicio },
-                            end: { dateTime: isoNovoFim }
-                        }
+                        resource: { summary: titulo, start: { dateTime: isoNovoInicio }, end: { dateTime: isoNovoFim } }
                     });
-                } catch (googleError) {
-                    return res.status(502).json({ erro: "Erro ao atualizar no Google Calendar.", detalhe: googleError.message });
-                }
+                } catch (err) {}
             }
 
             await ReservaModel.atualizar(idNumerico, { salaId: novaSalaId, inicio: isoNovoInicio, fim: isoNovoFim, titulo });
-
-            return res.json({ sucesso: true, mensagem: "Reserva e Google Calendar atualizados com sucesso!" });
+            return res.json({ sucesso: true, mensagem: "Reserva atualizada." });
         } catch (erro) {
-            return res.status(500).json({ erro: "Erro ao atualizar reserva." });
+            return res.status(500).json({ erro: "Erro ao atualizar.", detalhe: erro.message });
         }
     }
 
-    // RF004: Cancelar reserva (Soft-delete / Atualiza status)
+    // RF004: Cancelar reserva (Soft-delete)
     static async cancelarReserva(req, res) {
         const { id } = req.params;
-
         try {
             const idNumerico = Number(id);
             const reserva = await ReservaModel.buscarPorId(idNumerico);
-            if (!reserva) {
-                return res.status(404).json({ erro: "Reserva não encontrada." });
-            }
+            if (!reserva) return res.status(404).json({ erro: "Reserva não encontrada." });
 
             if (temCredenciais && reserva.googleEventId && !reserva.googleEventId.startsWith('mock_')) {
                 try {
                     const calendar = getGoogleCalendarClient();
                     const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
-
-                    await calendar.events.delete({
-                        calendarId,
-                        eventId: reserva.googleEventId
-                    });
-                } catch (googleError) {
-                    console.warn("Aviso: Não foi possível remover do Google Calendar:", googleError.message);
-                }
+                    await calendar.events.delete({ calendarId, eventId: reserva.googleEventId });
+                } catch (err) {}
             }
-
             await ReservaModel.cancelar(idNumerico);
-            return res.json({ sucesso: true, mensagem: "Reserva cancelada com sucesso!" });
-
+            return res.json({ sucesso: true, mensagem: "Reserva cancelada." });
         } catch (erro) {
-            return res.status(500).json({ erro: "Erro ao cancelar reserva." });
+            return res.status(500).json({ erro: "Erro ao cancelar.", detalhe: erro.message });
         }
     }
 
-    // RF004-B: Deletar reserva permanentemente (Hard-delete)
+    // RF004-B: Deletar permanente
     static async deletarReserva(req, res) {
         const { id } = req.params;
-
         try {
             const idNumerico = Number(id);
             const reserva = await ReservaModel.buscarPorId(idNumerico);
-
-            if (!reserva) {
-                return res.status(404).json({ erro: "Reserva não encontrada." });
-            }
+            if (!reserva) return res.status(404).json({ erro: "Não encontrada." });
 
             if (temCredenciais && reserva.googleEventId && !reserva.googleEventId.startsWith('mock_')) {
                 try {
                     const calendar = getGoogleCalendarClient();
                     const calendarId = process.env.GOOGLE_CALENDAR_ID || 'primary';
-
-                    await calendar.events.delete({
-                        calendarId,
-                        eventId: reserva.googleEventId
-                    });
-                } catch (googleError) {
-                    console.warn("Aviso: Não foi possível remover do Google Calendar:", googleError.message);
-                }
+                    await calendar.events.delete({ calendarId, eventId: reserva.googleEventId });
+                } catch (err) {}
             }
-
-            const linhasAfetadas = await ReservaModel.deletar(idNumerico);
-
-            if (linhasAfetadas === 0) {
-                return res.status(404).json({ erro: "Reserva não encontrada para remoção." });
-            }
-
-            return res.json({ sucesso: true, mensagem: "Reserva deletada permanentemente do banco e do Google Calendar!" });
-
+            await ReservaModel.deletar(idNumerico);
+            return res.json({ sucesso: true, mensagem: "Reserva deletada." });
         } catch (erro) {
-            return res.status(500).json({ erro: "Erro ao deletar reserva no banco de dados." });
+            return res.status(500).json({ erro: "Erro ao deletar.", detalhe: erro.message });
         }
     }
 
     static async obterCronogramaDiario(req, res) {
         try {
             const fusoHorario = process.env.TIMEZONE_OFFSET || '-03:00';
-            
-            // Usa a data da query (?data=2026-10-28) ou pega a data atual no fuso local
             const hojeLocal = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
             const dataConsulta = req.query.data || hojeLocal;
 
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(dataConsulta)) {
-                return res.status(400).json({
-                    erro: "Formato de data inválido. Use o padrão YYYY-MM-DD (ex: ?data=2026-10-28)."
-                });
-            }
-
             const inicioDia = new Date(`${dataConsulta}T00:00:00${fusoHorario}`);
             const fimDia = new Date(`${dataConsulta}T23:59:59.999${fusoHorario}`);
-
-            if (isNaN(inicioDia.getTime())) {
-                return res.status(400).json({ erro: "Data informada é inválida." });
-            }
-
-            const diaSemana = inicioDia.getUTCDay(); // 0 (Domingo) a 6 (Sábado)
+            const diaSemana = inicioDia.getUTCDay();
 
             const { salas, reservas } = await ReservaModel.buscarDadosCronograma(
                 inicioDia.toISOString(),
@@ -278,150 +267,76 @@ class ReservaController {
                 diaSemana
             );
 
-            // Função auxiliar para formatar Date em "HH:mm" no fuso -03:00
             const formatarHoraLocal = (dataISO) => {
                 const d = new Date(dataISO);
-                return d.toLocaleTimeString('pt-BR', {
-                    timeZone: 'America/Fortaleza',
-                    hour: '2-digit',
-                    minute: '2-digit'
-                });
+                return d.toLocaleTimeString('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' });
             };
 
             const cronogramaSalas = salas.map(sala => {
-                // Caso a sala não tenha expediente cadastrado para este dia da semana (ex: Domingo)
                 if (!sala.expediente) {
-                    return {
-                        salaId: sala.id,
-                        nomeSala: sala.nome,
-                        capacidade: sala.capacidade,
-                        abertaHoje: false,
-                        expediente: null,
-                        metricas: {
-                            minutosTotaisExpediente: 0,
-                            minutosOcupados: 0,
-                            minutosLivres: 0,
-                            taxaOcupacaoPercentual: 0
-                        },
-                        horariosOcupados: [],
-                        horariosLivres: []
-                    };
+                    return { salaId: sala.id, nomeSala: sala.nome, capacidade: sala.capacidade, abertaHoje: false, agenda: [] };
                 }
 
                 const { horaAbertura, horaFechamento } = sala.expediente;
                 const aberturaDate = new Date(`${dataConsulta}T${horaAbertura}${fusoHorario}`);
                 const fechamentoDate = new Date(`${dataConsulta}T${horaFechamento}${fusoHorario}`);
-
-                const minutosTotaisExpediente = Math.max(
-                    0,
-                    Math.round((fechamentoDate - aberturaDate) / 60000)
-                );
-
-                // Filtra as reservas desta sala específica
+                
                 const reservasDaSala = reservas.filter(r => Number(r.salaId) === Number(sala.id));
 
-                const horariosOcupados = [];
-                const horariosLivres = [];
                 let minutosOcupados = 0;
+                const agenda = [];
+                let cursorGrade = new Date(aberturaDate);
+                
+                while (cursorGrade < fechamentoDate) {
+                    let fimBloco = new Date(cursorGrade.getTime() + 60 * 60 * 1000);
+                    if (fimBloco > fechamentoDate) fimBloco = fechamentoDate;
 
-                // Cursor começa no horário de abertura da sala
-                let cursorTempo = new Date(aberturaDate);
-
-                for (const reserva of reservasDaSala) {
-                    const resInicio = new Date(reserva.inicio);
-                    const resFim = new Date(reserva.fim);
-
-                    // Recorta o intervalo da reserva para caber dentro do expediente do dia
-                    const inicioEfetivo = resInicio < aberturaDate ? aberturaDate : resInicio;
-                    const fimEfetivo = resFim > fechamentoDate ? fechamentoDate : resFim;
-
-                    // Se existe um espaço entre o cursor atual e o início da próxima reserva, é horário LIVRE
-                    if (inicioEfetivo > cursorTempo) {
-                        const duracaoLivreMin = Math.round((inicioEfetivo - cursorTempo) / 60000);
-                        horariosLivres.push({
-                            inicio: formatarHoraLocal(cursorTempo),
-                            fim: formatarHoraLocal(inicioEfetivo),
-                            inicioISO: cursorTempo.toISOString(),
-                            fimISO: inicioEfetivo.toISOString(),
-                            duracaoMinutos: duracaoLivreMin
-                        });
-                    }
-
-                    // Contabiliza o bloco ocupado dentro do expediente
-                    if (fimEfetivo > inicioEfetivo) {
-                        const duracaoOcupadaMin = Math.round((fimEfetivo - inicioEfetivo) / 60000);
-                        minutosOcupados += duracaoOcupadaMin;
-
-                        horariosOcupados.push({
-                            reservaId: reserva.id,
-                            titulo: reserva.titulo,
-                            emailResponsavel: reserva.emailResponsavel,
-                            status: reserva.status,
-                            inicio: formatarHoraLocal(inicioEfetivo),
-                            fim: formatarHoraLocal(fimEfetivo),
-                            inicioISO: reserva.inicio,
-                            fimISO: reserva.fim,
-                            duracaoMinutos: duracaoOcupadaMin
-                        });
-                    }
-
-                    // Avança o cursor para o fim desta reserva
-                    if (fimEfetivo > cursorTempo) {
-                        cursorTempo = new Date(fimEfetivo);
-                    }
-                }
-
-                // Se sobrou tempo entre o fim da última reserva e o fechamento da sala, adiciona como horário LIVRE
-                if (cursorTempo < fechamentoDate) {
-                    const duracaoLivreFinal = Math.round((fechamentoDate - cursorTempo) / 60000);
-                    horariosLivres.push({
-                        inicio: formatarHoraLocal(cursorTempo),
-                        fim: formatarHoraLocal(fechamentoDate),
-                        inicioISO: cursorTempo.toISOString(),
-                        fimISO: fechamentoDate.toISOString(),
-                        duracaoMinutos: duracaoLivreFinal
+                    const reservasNoBloco = reservasDaSala.filter(r => {
+                        const resInicio = new Date(r.inicio);
+                        const resFim = new Date(r.fim);
+                        return resInicio < fimBloco && resFim > cursorGrade;
                     });
+
+                    const detalhesReservas = reservasNoBloco.map(r => ({
+                        id: r.id,
+                        titulo: r.titulo,
+                        responsavel: r.emailResponsavel,
+                        horarioExato: `${formatarHoraLocal(r.inicio)} às ${formatarHoraLocal(r.fim)}`,
+                        status: r.status
+                    }));
+
+                    agenda.push({
+                        blocoHorario: `${formatarHoraLocal(cursorGrade)} - ${formatarHoraLocal(fimBloco)}`,
+                        status: reservasNoBloco.length > 0 ? '🔴 Ocupado' : '🟢 Livre',
+                        reservas: detalhesReservas
+                    });
+
+                    cursorGrade = fimBloco;
                 }
 
-                const minutosLivres = Math.max(0, minutosTotaisExpediente - minutosOcupados);
-                const taxaOcupacaoPercentual = minutosTotaisExpediente > 0
-                    ? Number(((minutosOcupados / minutosTotaisExpediente) * 100).toFixed(1))
-                    : 0;
+                const minutosTotaisExpediente = Math.max(0, Math.round((fechamentoDate - aberturaDate) / 60000));
+                reservasDaSala.forEach(r => {
+                    const i = new Date(r.inicio) < aberturaDate ? aberturaDate : new Date(r.inicio);
+                    const f = new Date(r.fim) > fechamentoDate ? fechamentoDate : new Date(r.fim);
+                    if (f > i) minutosOcupados += Math.round((f - i) / 60000);
+                });
 
                 return {
                     salaId: sala.id,
                     nomeSala: sala.nome,
-                    capacidade: sala.capacidade,
-                    abertaHoje: true,
-                    expediente: {
-                        abertura: horaAbertura.slice(0, 5),
-                        fechamento: horaFechamento.slice(0, 5)
-                    },
                     metricas: {
-                        minutosTotaisExpediente,
-                        minutosOcupados,
-                        minutosLivres,
-                        taxaOcupacaoPercentual
+                        taxaOcupacaoPercentual: minutosTotaisExpediente > 0 ? Number(((minutosOcupados / minutosTotaisExpediente) * 100).toFixed(1)) : 0
                     },
-                    horariosOcupados,
-                    horariosLivres
+                    agenda
                 };
             });
 
-            return res.json({
-                sucesso: true,
-                data: dataConsulta,
-                diaSemana,
-                salas: cronogramaSalas
-            });
+            return res.json({ sucesso: true, data: dataConsulta, diaSemana, salas: cronogramaSalas });
 
         } catch (erro) {
-            console.error("Erro ao gerar cronograma diário:", erro.message);
-            return res.status(500).json({ erro: "Erro ao gerar o cronograma diário das salas." });
+            return res.status(500).json({ erro: "Erro ao gerar o cronograma diário.", detalhe: erro.message });
         }
     }
 }
-
-
 
 module.exports = ReservaController;
