@@ -29,7 +29,7 @@ const authMiddleware = async (req, res, next) => {
             .eq('id', user.id)
             .maybeSingle();
 
-        req.user = userProfile || { id: user.id, email: user.email };
+        req.user = { ...userProfile, id: user.id, email: user.email }
         return next();
     } catch (err) {
         return res.status(500).json({ erro: "Falha na autenticação do token.", detalhe: err.message });

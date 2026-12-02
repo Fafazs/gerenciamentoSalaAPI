@@ -5,14 +5,15 @@ class ReservaModel {
     static async listarTodas() {
         const { data, error } = await supabase
             .from('reservas')
-            .select('*, salas(nome)')
-            .order('inicio', { ascending: true });
+            .select('*, salas(nome, categoria)')
+            .order('id', { ascending: false });
 
         if (error) throw error;
 
         return (data || []).map(({ salas, ...reserva }) => ({
             ...reserva,
-            nomeSala: salas?.nome || null
+            nomeSala: salas?.nome || null,
+            categoriaSala: salas?.categoria || null
         }));
     }
 
@@ -27,40 +28,61 @@ class ReservaModel {
         return data;
     }
 
+    static async contarStrikesAtivos(userId) {
+        if (!userId) return 0;
+        const { count, error } = await supabase
+            .from('strikes')
+            .select('*', { count: 'exact', head: true })
+            .eq('userId', userId)
+            .eq('status', 'ATIVO');
+
+        if (error) throw error;
+        return count || 0;
+    }
+
+    static async verificarBloqueioExcecao(salaId, inicioISO, fimISO) {
+        const { data, error } = await supabase
+            .from('bloqueios_excecoes')
+            .select('id, tipo, motivo, inicio, fim, salaId')
+            .or(`salaId.is.null,salaId.eq.${Number(salaId)}`)
+            .lt('inicio', fimISO)
+            .gt('fim', inicioISO)
+            .limit(1);
+
+        if (error) throw error;
+        return data && data.length > 0 ? data[0] : null;
+    }
+
     static async verificarConflito(salaId, inicio, fim, reservaIdIgnorar = null) {
-        try {
-            const isoInicio = new Date(inicio).toISOString();
-            const isoFim = new Date(fim).toISOString();
+        const isoInicio = new Date(inicio).toISOString();
+        const isoFim = new Date(fim).toISOString();
 
-            let query = supabase
-                .from('reservas')
-                .select('id')
-                .eq('salaId', Number(salaId))
-                .neq('status', 'CANCELADO')
-                .lt('inicio', isoFim)
-                .gt('fim', isoInicio);
+        let query = supabase
+            .from('reservas')
+            .select('id')
+            .eq('salaId', Number(salaId))
+            .neq('status', 'CANCELADO')
+            .lt('inicio', isoFim)
+            .gt('fim', isoInicio);
 
-            if (reservaIdIgnorar) {
-                query = query.neq('id', Number(reservaIdIgnorar));
-            }
-
-            const { data, error } = await query.limit(1);
-            if (error) throw error;
-
-            return data && data.length > 0;
-        } catch (erro) {
-            console.error("Erro ao verificar conflito no Supabase:", erro.message);
-            throw erro;
+        if (reservaIdIgnorar) {
+            query = query.neq('id', Number(reservaIdIgnorar));
         }
+
+        const { data, error } = await query.limit(1);
+        if (error) throw error;
+
+        return data && data.length > 0;
     }
 
     static async buscarDadosCronograma(inicioDiaISO, fimDiaISO, diaSemana) {
-        const [salasResponse, reservasResponse] = await Promise.all([
+        const [salasResponse, reservasResponse, bloqueiosResponse] = await Promise.all([
             supabase
                 .from('salas')
                 .select(`
                     id,
                     nome,
+                    categoria,
                     capacidade,
                     recursos,
                     ativa,
@@ -70,25 +92,32 @@ class ReservaModel {
                         horaFechamento
                     )
                 `)
+                .eq('ativa', true)
                 .order('id', { ascending: true }),
 
             supabase
                 .from('reservas')
-                .select('id, salaId, titulo, descricao, emailResponsavel, inicio, fim, status')
+                .select('id, salaId, userId, titulo, descricao, emailResponsavel, itens_declarados, inicio, fim, status')
                 .neq('status', 'CANCELADO')
                 .lt('inicio', fimDiaISO)
                 .gt('fim', inicioDiaISO)
-                .order('inicio', { ascending: true })
+                .order('inicio', { ascending: true }),
+
+            supabase
+                .from('bloqueios_excecoes')
+                .select('id, salaId, tipo, motivo, inicio, fim')
+                .lt('inicio', fimDiaISO)
+                .gt('fim', inicioDiaISO)
         ]);
 
         if (salasResponse.error) throw salasResponse.error;
         if (reservasResponse.error) throw reservasResponse.error;
+        if (bloqueiosResponse.error) throw bloqueiosResponse.error;
 
         const salasFormatadas = (salasResponse.data || []).map(sala => {
             const expedienteHoje = (sala.horarios_funcionamento || []).find(
                 h => Number(h.diaSemana) === Number(diaSemana)
             ) || {
-                // Fallback padrão 08:00 às 18:00 caso não haja linha em horarios_funcionamento
                 diaSemana,
                 horaAbertura: '08:00:00',
                 horaFechamento: '18:00:00'
@@ -97,26 +126,40 @@ class ReservaModel {
             return {
                 id: sala.id,
                 nome: sala.nome,
+                categoria: sala.categoria,
                 capacidade: sala.capacidade,
-                recursos: sala.recursos,
+                recursos: sala.recursos || [],
                 expediente: expedienteHoje
             };
         });
 
         return {
             salas: salasFormatadas,
-            reservas: reservasResponse.data || []
+            reservas: reservasResponse.data || [],
+            bloqueios: bloqueiosResponse.data || []
         };
     }
 
-    static async criar({ salaId, emailResponsavel, inicio, fim, titulo = null, descricao = null, status = 'PENDENTE' }) {
+    static async criar({
+        salaId,
+        userId,
+        emailResponsavel,
+        inicio,
+        fim,
+        titulo = null,
+        descricao = null,
+        itensDeclarados = [],
+        status = 'PENDENTE'
+    }) {
         const { data, error } = await supabase
             .from('reservas')
             .insert([{
                 salaId: Number(salaId),
+                userId,
                 emailResponsavel,
                 titulo,
                 descricao,
+                itens_declarados: itensDeclarados,
                 inicio,
                 fim,
                 status
@@ -139,9 +182,11 @@ class ReservaModel {
         return data ? data.length : 0;
     }
 
-    static async atualizar(id, { salaId, inicio, fim, titulo }) {
+    static async atualizar(id, { salaId, inicio, fim, titulo, descricao, itensDeclarados }) {
         const camposAtualizar = { salaId: Number(salaId), inicio, fim };
         if (titulo !== undefined) camposAtualizar.titulo = titulo;
+        if (descricao !== undefined) camposAtualizar.descricao = descricao;
+        if (Array.isArray(itensDeclarados)) camposAtualizar.itens_declarados = itensDeclarados;
 
         const { data, error } = await supabase
             .from('reservas')
@@ -176,7 +221,6 @@ class ReservaModel {
     }
 
     static async listarDisponibilidade30Dias() {
-        // Pega desde o início do dia de hoje para não esconder reservas feitas para hoje mais cedo!
         const inicioHoje = new Date();
         inicioHoje.setHours(0, 0, 0, 0);
         const hojeISO = inicioHoje.toISOString();

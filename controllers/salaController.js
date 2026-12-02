@@ -30,9 +30,9 @@ class SalaController {
         }
     }
 
-    // RF007: Criar uma nova sala
+    // RF007: Criar uma nova sala com categoria e recursos
     static async criarSala(req, res) {
-        const { nome, capacidade, recursos } = req.body;
+        const { nome, categoria, capacidade, recursos } = req.body;
 
         if (!nome || capacidade === undefined || capacidade === null) {
             return res.status(400).json({ erro: "Campos obrigatórios: nome e capacidade." });
@@ -43,17 +43,27 @@ class SalaController {
             return res.status(400).json({ erro: "A capacidade deve ser um número maior que zero." });
         }
 
+        const categoriaNormalizada = SalaModel.normalizarCategoria(categoria);
+        const recursosNormalizados = SalaModel.normalizarRecursos(recursos);
+
         try {
             const id = await SalaModel.criar({
                 nome: nome.trim(),
+                categoria: categoriaNormalizada,
                 capacidade: capacidadeNum,
-                recursos
+                recursos: recursosNormalizados
             });
             return res.status(201).json({
                 sucesso: true,
                 mensagem: "Sala criada com sucesso!",
                 criadoPor: req.user?.email,
-                sala: { id, nome: nome.trim(), capacidade: capacidadeNum }
+                sala: {
+                    id,
+                    nome: nome.trim(),
+                    categoria: categoriaNormalizada,
+                    capacidade: capacidadeNum,
+                    recursos: recursosNormalizados
+                }
             });
         } catch (erro) {
             console.error("Erro criarSala:", erro);
@@ -64,16 +74,31 @@ class SalaController {
         }
     }
 
-    // Atualizar sala
+    // Atualizar sala (nome, categoria, capacidade, recursos e ativa)
     static async atualizarSala(req, res) {
         const { id } = req.params;
-        const { nome, capacidade, ativa } = req.body;
+        const { nome, categoria, capacidade, recursos, ativa } = req.body;
+
+        if (capacidade !== undefined) {
+            const capacidadeNum = Number(capacidade);
+            if (isNaN(capacidadeNum) || capacidadeNum <= 0) {
+                return res.status(400).json({ erro: "A capacidade deve ser um número maior que zero." });
+            }
+        }
 
         try {
-            const salaAtualizada = await SalaModel.atualizar(Number(id), { nome, capacidade, ativa });
+            const salaAtualizada = await SalaModel.atualizar(Number(id), {
+                nome: nome !== undefined ? nome.trim() : undefined,
+                categoria,
+                capacidade,
+                recursos,
+                ativa
+            });
+
             if (!salaAtualizada) {
                 return res.status(404).json({ erro: "Sala não encontrada." });
             }
+
             return res.json({
                 sucesso: true,
                 mensagem: "Sala atualizada com sucesso!",

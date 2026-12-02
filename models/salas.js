@@ -1,7 +1,20 @@
 // models/salas.js
 const supabase = require('../config/database');
 
+const CATEGORIAS_VALIDAS = ['LABORATORIO', 'INFORMATICA', 'SALA_ESTUDOS', 'AUDITORIO', 'REUNIAO'];
+
 class SalaModel {
+    static normalizarCategoria(categoria) {
+        if (!categoria || typeof categoria !== 'string') return 'SALA_ESTUDOS';
+        const upper = categoria.trim().toUpperCase();
+        return CATEGORIAS_VALIDAS.includes(upper) ? upper : 'SALA_ESTUDOS';
+    }
+
+    static normalizarRecursos(recursos) {
+        if (!Array.isArray(recursos)) return [];
+        return [...new Set(recursos.map(r => String(r).trim()).filter(Boolean))];
+    }
+
     static async listarTodas() {
         const { data, error } = await supabase
             .from('salas')
@@ -23,9 +36,16 @@ class SalaModel {
         return data;
     }
 
-    static async criar({ nome, capacidade, recursos = [] }) {
-        const payload = { nome, capacidade: Number(capacidade) };
-        if (recursos && recursos.length > 0) payload.recursos = recursos;
+    static async criar({ nome, categoria = 'SALA_ESTUDOS', capacidade, recursos = [] }) {
+        const categoriaFinal = SalaModel.normalizarCategoria(categoria);
+        const recursosFinal = SalaModel.normalizarRecursos(recursos);
+
+        const payload = {
+            nome,
+            categoria: categoriaFinal,
+            capacidade: Number(capacidade),
+            recursos: recursosFinal
+        };
 
         const { data, error } = await supabase
             .from('salas')
@@ -35,7 +55,7 @@ class SalaModel {
 
         if (error) throw error;
 
-        // Opcional: Cria expediente padrão (Seg a Sex, 08h às 18h) se a tabela horarios_funcionamento existir
+        // Cria expediente padrão (Seg a Sex, 08h às 18h) caso a tabela horarios_funcionamento exista
         try {
             const horariosPadrao = [1, 2, 3, 4, 5].map(dia => ({
                 salaId: data.id,
@@ -51,10 +71,12 @@ class SalaModel {
         return data.id;
     }
 
-    static async atualizar(id, { nome, capacidade, ativa }) {
+    static async atualizar(id, { nome, categoria, capacidade, recursos, ativa }) {
         const campos = {};
         if (nome !== undefined) campos.nome = nome;
+        if (categoria !== undefined) campos.categoria = SalaModel.normalizarCategoria(categoria);
         if (capacidade !== undefined) campos.capacidade = Number(capacidade);
+        if (recursos !== undefined) campos.recursos = SalaModel.normalizarRecursos(recursos);
         if (ativa !== undefined) campos.ativa = Boolean(ativa);
 
         const { data, error } = await supabase
