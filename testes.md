@@ -1,356 +1,304 @@
 # 🧪 Protocolo de Testes da API (Postman)
 
-Este documento estabelece o roteiro sequencial de validação dos endpoints da API, cobrindo a autenticação de usuários no **Supabase Auth**, o ciclo de vida das **Salas**, a gestão de **Reservas**, o bloqueio de **Conflito de Horário (Overlap)**, o cálculo do **Cronograma Diário e Ocupação**, e a sincronização com a **API do Google Calendar**.
+Este documento estabelece o roteiro sequencial de validação de ponta a ponta (E2E) da API **CampusSpace**, cobrindo autenticação e gestão de perfil no **Supabase Auth**, conexão **OAuth 2.0 com Google Calendar**, CRUD de **Salas**, criação de **Reservas com declaração de equipamentos**, validação de **finais de semana / conflitos (Overlap)**, cálculo de **Cronograma Diário e Por Período**, remarcação, cancelamento, exclusão definitiva e exclusão de conta.
+
+> **Dica no Postman:** Crie uma variável de ambiente `{{baseUrl}}` = `http://localhost:3000/api` e `{{token}}` (preenchida automaticamente após o **Caso de Teste 02**). Em todas as rotas protegidas, configure **Authorization → Bearer Token → `{{token}}`**.
 
 ---
 
-### **Caso de Teste 01: Registro e Login de Usuário (Supabase Auth)**
+### **Caso de Teste 01: Cadastro de Usuário Administrador (Sign Up)**
 
-- **Objetivo:** Validar a criação de conta e a emissão de token JWT pelo Supabase Auth.
-- **Requisição 1 (Cadastro):** `POST http://localhost:3000/api/auth/signup`
-- **Requisição 2 (Login):** `POST http://localhost:3000/api/auth/login`
+- **Objetivo:** Validar a criação de conta no Supabase Auth e a sincronização automática em `public.users`.
+- **Requisição:** `POST {{baseUrl}}/auth/signup`
 - **Header:** `Content-Type: application/json`
 - **Payload (JSON):**
-
 ```json
 {
-  "email": "namikyotails@gmail.com",
+  "nome": "Fabrício Admin",
+  "email": "admin.teste@universidade.edu.br",
+  "password": "senhaSegura123",
+  "role": "ADMIN",
+  "tipoPerfil": "ADMIN"
+}
+```
+- **Resultado Esperado (`201 Created`):**
+```json
+{
+  "sucesso": true,
+  "message": "Usuário criado com sucesso!",
+  "user": {
+    "id": "uuid-gerado...",
+    "email": "admin.teste@universidade.edu.br",
+    "nome": "Fabrício Admin",
+    "role": "ADMIN",
+    "googleCalendarAtivo": false,
+    "bloqueadoReservas": false,
+    "strikesAtivos": 0
+  }
+}
+```
+
+---
+
+### **Caso de Teste 02: Login e Emissão de JWT**
+
+- **Objetivo:** Autenticar o usuário e obter o token Bearer para as requisições seguintes.
+- **Requisição:** `POST {{baseUrl}}/auth/login`
+- **Header:** `Content-Type: application/json`
+- **Payload (JSON):**
+```json
+{
+  "email": "admin.teste@universidade.edu.br",
   "password": "senhaSegura123"
 }
 ```
-
-- **Resultado Esperado no Signup (Sucesso - 201 Created):**
-
+- **Resultado Esperado (`200 OK`):**
 ```json
 {
-  "message": "Usuário criado com sucesso",
-  "user": {
-    "id": "d8f3b2a1-...",
-    "email": "namikyotails@gmail.com"
-  }
-}
-```
-
-- **Resultado Esperado no Login (Sucesso - 200 OK):**
-
-```json
-{
-  "message": "Login realizado com sucesso",
+  "sucesso": true,
+  "message": "Login realizado com sucesso!",
   "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "user": {
-    "id": "d8f3b2a1-...",
-    "email": "namikyotails@gmail.com"
+    "id": "uuid-gerado...",
+    "email": "admin.teste@universidade.edu.br",
+    "nome": "Fabrício Admin",
+    "role": "ADMIN",
+    "googleCalendarAtivo": false,
+    "bloqueadoReservas": false,
+    "strikesAtivos": 0
   }
 }
 ```
 
 ---
 
-### **Caso de Teste 02: Inclusão de Recurso (Criar Sala no Supabase)**
+### **Caso de Teste 03: Consulta de Sessão (`Me`) e Edição de Perfil**
 
-- **Objetivo:** Validar a persistência de novas salas físicas na tabela `public.salas` do Supabase.
-- **Requisição:** `POST http://localhost:3000/api/salas`
-- **Header:** `Content-Type: application/json`
-- **Payload (JSON):**
-
+- **Objetivo:** Validar o middleware JWT (`authMiddleware`), retorno do perfil atual e atualização de nome.
+- **Requisição 1:** `GET {{baseUrl}}/auth/me` *(Bearer Token)*
+- **Requisição 2:** `PUT {{baseUrl}}/auth/profile` *(Bearer Token)*
+- **Payload da Requisição 2 (JSON):**
 ```json
 {
-  "nome": "Laboratório de Inteligência Artificial - LIA",
-  "capacidade": 45
+  "nome": "Fabrício Nascimento"
 }
 ```
-
-- **Resultado Esperado (Sucesso - 201 Created):**
-
+- **Resultado Esperado na Requisição 2 (`200 OK`):**
 ```json
 {
   "sucesso": true,
-  "mensagem": "Sala criada com sucesso!",
-  "sala": {
-    "id": 3,
-    "nome": "Laboratório de Inteligência Artificial - LIA",
-    "capacidade": 45
+  "mensagem": "Perfil atualizado com sucesso!",
+  "user": {
+    "id": "uuid-gerado...",
+    "nome": "Fabrício Nascimento",
+    "email": "admin.teste@universidade.edu.br",
+    "role": "ADMIN"
   }
 }
 ```
 
-- **Resultado Esperado (Falha - 400 Bad Request):**
+---
 
+### **Caso de Teste 04: Geração da URL OAuth 2.0 do Google Calendar**
+
+- **Objetivo:** Verificar se o backend gera corretamente a URL de consentimento OAuth 2.0 para o usuário autenticado.
+- **Requisição:** `GET {{baseUrl}}/google/auth-url` *(Bearer Token)*
+- **Resultado Esperado (`200 OK`):**
 ```json
 {
-  "erro": "Campos obrigatórios: nome e capacidade."
+  "url": "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcalendar.events..."
 }
 ```
+- *(Opcional)* Abrir a URL retornada no navegador para concluir a autorização e verificar `googleCalendarAtivo: true` em `GET {{baseUrl}}/auth/me`.
 
 ---
 
-### **Caso de Teste 03: Consulta de Recursos (Listar Salas)**
+### **Caso de Teste 05: Cadastro e Listagem de Salas com Recursos**
 
-- **Objetivo:** Listar todas as salas cadastradas no Supabase e verificar os IDs disponíveis para agendamento.
-- **Requisição:** `GET http://localhost:3000/api/salas`
-- **Payload:** Nenhum.
-- **Resultado Esperado (Sucesso - 200 OK):**
-
-```json
-{
-  "sucesso": true,
-  "dados": [
-    {
-      "id": 1,
-      "nome": "Sala de Reunião Alpha",
-      "capacidade": 12,
-      "recursos": [],
-      "ativa": true,
-      "criadoEm": "2026-10-28T03:00:00.000Z"
-    },
-    {
-      "id": 3,
-      "nome": "Laboratório de Inteligência Artificial - LIA",
-      "capacidade": 45,
-      "recursos": [],
-      "ativa": true,
-      "criadoEm": "2026-10-28T03:05:00.000Z"
-    }
-  ]
-}
-```
-
----
-
-### **Caso de Teste 04: Remoção de Sala sem Dependências (Deletar Sala)**
-
-- **Objetivo:** Confirmar a exclusão de uma sala que não possui reservas atreladas.
-- **Requisição:** `DELETE http://localhost:3000/api/salas/3`
-- **Payload:** Nenhum.
-- **Resultado Esperado (Sucesso - 200 OK):**
-
-```json
-{
-  "sucesso": true,
-  "mensagem": "Sala deletada com sucesso!"
-}
-```
-
-- **Resultado Esperado (Falha - 404 Not Found):**
-
-```json
-{
-  "erro": "Sala com ID 3 não foi encontrada."
-}
-```
-
----
-
-### **Caso de Teste 05: Agendamento Sincronizado (Criar Reserva + Google Calendar)**
-
-- **Objetivo:** Persistir o agendamento no Supabase e criar o evento correspondente na agenda do Google Calendar.
-- **Requisição:** `POST http://localhost:3000/api/reservas`
-- **Header:** `Content-Type: application/json`
+- **Objetivo:** Criar uma sala com categoria e lista de equipamentos e confirmar sua listagem no banco.
+- **Requisição 1 (Criar):** `POST {{baseUrl}}/salas` *(Bearer Token — ADMIN)*
 - **Payload (JSON):**
+```json
+{
+  "nome": "Laboratório de IA - LIA",
+  "categoria": "Laboratório",
+  "capacidade": 45,
+  "recursos": ["Projetor 4K", "Estações GPU", "Quadro Branco"]
+}
+```
+- **Resultado Esperado (`201 Created`):** Sala persistida com ID retornado (ex.: `id: 10`).
+- **Requisição 2 (Listar):** `GET {{baseUrl}}/salas` *(Bearer Token)*
+- **Resultado Esperado (`200 OK`):** Lista contendo a sala recém-criada com o array `recursos` preenchido.
 
+---
+
+### **Caso de Teste 06: Validações de Bloqueio na Criação de Reserva (Cenários de Erro)**
+
+- **Objetivo:** Garantir que as regras de negócio barrem requisições inválidas antes de gravar no banco.
+
+#### 6.1 Sem itens declarados (`400 Bad Request`):
+- **Requisição:** `POST {{baseUrl}}/reservas` *(Bearer Token)*
+- **Payload:**
 ```json
 {
   "salaId": 1,
-  "emailResponsavel": "namikyotails@gmail.com",
-  "inicio": "2026-10-28T09:00:00-03:00",
-  "fim": "2026-10-28T11:00:00-03:00",
+  "inicio": "2026-12-03T09:00:00-03:00",
+  "fim": "2026-12-03T11:00:00-03:00",
+  "titulo": "Teste Sem Equipamento",
+  "itensDeclarados": []
+}
+```
+- **Resultado Esperado (`400 Bad Request`):**
+```json
+{
+  "erro": "É obrigatório declarar ao menos um equipamento ou item que pretende utilizar no espaço."
+}
+```
+
+#### 6.2 Agendamento em Fim de Semana (`400 Bad Request`):
+- **Requisição:** `POST {{baseUrl}}/reservas` *(Bearer Token)*
+- **Payload (Sábado, `2026-12-05`):**
+```json
+{
+  "salaId": 1,
+  "inicio": "2026-12-05T09:00:00-03:00",
+  "fim": "2026-12-05T11:00:00-03:00",
+  "titulo": "Teste Sábado",
+  "itensDeclarados": ["Apenas espaço físico / mesas"]
+}
+```
+- **Resultado Esperado (`400 Bad Request`):**
+```json
+{
+  "erro": "Não é possível realizar agendamentos aos sábados e domingos."
+}
+```
+
+---
+
+### **Caso de Teste 07: Criação de Reserva Válida (Supabase + Google Calendar)**
+
+- **Objetivo:** Criar uma reserva válida em dia útil com itens declarados e sincronizar com o Google Calendar (caso conectado).
+- **Requisição:** `POST {{baseUrl}}/reservas` *(Bearer Token)*
+- **Payload (JSON):**
+```json
+{
+  "salaId": 1,
+  "inicio": "2026-12-03T09:00:00-03:00",
+  "fim": "2026-12-03T11:00:00-03:00",
   "titulo": "Seminário de Arquitetura de Software",
-  "descricao": "Apresentação da integração Supabase + Google Calendar."
+  "descricao": "Apresentação final da Sprint 2",
+  "itensDeclarados": ["Apenas espaço físico / mesas"]
 }
 ```
-
-- **Resultado Esperado (Sucesso - 201 Created):**
-
+- **Resultado Esperado (`201 Created`):**
 ```json
 {
   "sucesso": true,
-  "mensagem": "Reserva criada e sincronizada com o Google Calendar!",
-  "reserva": {
-    "id": 1,
-    "salaId": 1,
-    "emailResponsavel": "namikyotails@gmail.com",
-    "titulo": "Seminário de Arquitetura de Software",
-    "inicio": "2026-10-28T12:00:00.000Z",
-    "fim": "2026-10-28T14:00:00.000Z",
-    "googleEventId": "q9r8s7t6u5v4w3x2y1z0",
-    "status": "CONFIRMADO"
-  }
-}
-```
-
-- **Resultado Esperado em caso de falha na API externa (Rollback Automático - 502 Bad Gateway):**
-
-```json
-{
-  "erro": "Falha na API do Google Calendar. Agendamento desfeito no banco.",
-  "detalhe": "Descrição técnica do erro retornado pelo Google"
+  "mensagem": "Reserva criada com sucesso!",
+  "reservaId": 15,
+  "itensDeclarados": ["Apenas espaço físico / mesas"],
+  "sincronizadoGoogle": true,
+  "googleEventId": "evento_id_google_ou_null"
 }
 ```
 
 ---
 
-### **Caso de Teste 06: Atualização de Agendamento (PUT / Remarcação)**
+### **Caso de Teste 08: Bloqueio de Conflito de Horário (Overlap)**
 
-- **Objetivo:** Alterar horário e título da reserva no Supabase e atualizar o evento no Google Calendar via `googleEventId`.
-- **Requisição:** `PUT http://localhost:3000/api/reservas/1`
-- **Header:** `Content-Type: application/json`
+- **Objetivo:** Tentar agendar na mesma sala (`salaId: 1`) em horário parcialmente sobreposto ao Caso 07 (`10:00` às `12:00`).
+- **Requisição:** `POST {{baseUrl}}/reservas` *(Bearer Token)*
 - **Payload (JSON):**
-
 ```json
 {
   "salaId": 1,
-  "inicio": "2026-10-28T14:00:00-03:00",
-  "fim": "2026-10-28T16:00:00-03:00",
+  "inicio": "2026-12-03T10:00:00-03:00",
+  "fim": "2026-12-03T12:00:00-03:00",
+  "titulo": "Reunião Conflitante",
+  "itensDeclarados": ["Apenas espaço físico / mesas"]
+}
+```
+- **Resultado Esperado (`409 Conflict`):**
+```json
+{
+  "erro": "Conflito de horário: Sala já ocupada."
+}
+```
+
+---
+
+### **Caso de Teste 09: Consulta de Cronograma Diário e Por Período**
+
+- **Objetivo:** Validar a grade de horários por blocos de 1 hora, a taxa de ocupação do dia e o agrupamento mensal.
+- **Requisição 1 (Diário):** `GET {{baseUrl}}/reservas/cronograma?data=2026-12-03` *(Bearer Token)*
+- **Resultado Esperado (`200 OK`):** JSON com `salas[]`, `metricas.taxaOcupacaoPercentual` maior que `0` para a sala `1` e blocos `09:00 - 10:00` e `10:00 - 11:00` marcados como `🔴 Ocupado`.
+- **Requisição 2 (Período/Mês):** `GET {{baseUrl}}/reservas/cronograma-periodo?inicio=2026-12-01&fim=2026-12-31` *(Bearer Token)*
+- **Resultado Esperado (`200 OK`):** Objeto `dias["2026-12-03"]` contendo a reserva criada no Caso 07 e eventuais bloqueios/feriados do mês.
+
+---
+
+### **Caso de Teste 10: Remarcação de Reserva (`PUT`)**
+
+- **Objetivo:** Alterar horário e título da reserva criada no Caso 07 (substitua `15` pelo `reservaId` retornado).
+- **Requisição:** `PUT {{baseUrl}}/reservas/15` *(Bearer Token)*
+- **Payload (JSON):**
+```json
+{
+  "salaId": 1,
+  "inicio": "2026-12-03T14:00:00-03:00",
+  "fim": "2026-12-03T16:00:00-03:00",
   "titulo": "Seminário de Arquitetura - Turno Tarde"
 }
 ```
-
-- **Resultado Esperado (Sucesso - 200 OK):**
-
+- **Resultado Esperado (`200 OK`):**
 ```json
 {
   "sucesso": true,
-  "mensagem": "Reserva e Google Calendar atualizados com sucesso!"
-}
-```
-
-- **Resultado Esperado (Falha - 404 Not Found):**
-
-```json
-{
-  "erro": "Reserva não encontrada."
+  "mensagem": "Reserva atualizada."
 }
 ```
 
 ---
 
-### **Caso de Teste 07: Validação da Regra de Negócio (Bloqueio de Conflito / Overlap)**
+### **Caso de Teste 11: Cancelamento Lógico (`PATCH`) e Exclusão Definitiva (`DELETE`)**
 
-- **Objetivo:** Tentar agendar um novo evento para a mesma sala (`salaId: 1`) em horário parcialmente sobreposto ao Caso 06 (`14:00` às `16:00`).
-- **Requisição:** `POST http://localhost:3000/api/reservas`
-- **Header:** `Content-Type: application/json`
-- **Payload (JSON):**
+- **Objetivo:** Validar a remoção do evento no Google Calendar e a baixa no banco em ambos os modos.
 
+#### 11.1 Cancelamento Lógico (Soft-Delete):
+- **Requisição:** `PATCH {{baseUrl}}/reservas/15/cancelar` *(Bearer Token)*
+- **Resultado Esperado (`200 OK`):**
 ```json
 {
-  "salaId": 1,
-  "emailResponsavel": "pesquisa@faculdade.edu.br",
-  "inicio": "2026-10-28T15:00:00-03:00",
-  "fim": "2026-10-28T17:00:00-03:00",
-  "titulo": "Reunião do Grupo de Pesquisa"
+  "sucesso": true,
+  "mensagem": "Reserva cancelada."
 }
 ```
 
-- **Resultado Esperado (Rejeição Controlada - 409 Conflict):**
-
+#### 11.2 Exclusão Permanente (Hard-Delete):
+- **Requisição:** `DELETE {{baseUrl}}/reservas/15` *(Bearer Token)*
+- **Resultado Esperado (`200 OK`):**
 ```json
 {
-  "erro": "Conflito de horário: A sala já possui reserva ativa neste período."
+  "sucesso": true,
+  "mensagem": "Reserva deletada com sucesso!"
 }
 ```
 
 ---
 
-### **Caso de Teste 08: Consulta de Cronograma Diário e Taxa de Ocupação**
+### **Caso de Teste 12: Limpeza de Recursos de Teste (Sala e Conta)**
 
-- **Objetivo:** Verificar o cruzamento entre a tabela `horarios_funcionamento` (08:00 às 18:00 = 600 min) e a reserva ativa das 14:00 às 16:00 (120 min), validando os blocos livres e a taxa de ocupação de 20%.
-- **Requisição:** `GET http://localhost:3000/api/reservas/cronograma?data=2026-10-28`
-- **Payload:** Nenhum.
-- **Resultado Esperado (Sucesso - 200 OK):**
-
+- **Objetivo:** Confirmar a exclusão segura da sala sem dependências e o encerramento definitivo da conta de teste.
+- **Requisição 1 (Deletar Sala criada no Caso 05):** `DELETE {{baseUrl}}/salas/10` *(Bearer Token — ADMIN)*
+  - **Esperado (`200 OK`):** Sala removida com sucesso.
+- **Requisição 2 (Verificar Disponibilidade):** `GET {{baseUrl}}/reservas/disponibilidade` *(Bearer Token)*
+  - **Esperado (`200 OK`):** A reserva `15` não aparece mais em `proximosAgendamentos`.
+- **Requisição 3 (Excluir Conta de Teste):** `DELETE {{baseUrl}}/auth/account` *(Bearer Token)*
+  - **Esperado (`200 OK`):**
 ```json
 {
   "sucesso": true,
-  "data": "2026-10-28",
-  "diaSemana": 3,
-  "salas": [
-    {
-      "salaId": 1,
-      "nomeSala": "Sala de Reunião Alpha",
-      "capacidade": 12,
-      "abertaHoje": true,
-      "expediente": {
-        "abertura": "08:00",
-        "fechamento": "18:00"
-      },
-      "metricas": {
-        "minutosTotaisExpediente": 600,
-        "minutosOcupados": 120,
-        "minutosLivres": 480,
-        "taxaOcupacaoPercentual": 20
-      },
-      "horariosOcupados": [
-        {
-          "reservaId": 1,
-          "titulo": "Seminário de Arquitetura - Turno Tarde",
-          "emailResponsavel": "namikyotails@gmail.com",
-          "status": "CONFIRMADO",
-          "inicio": "14:00",
-          "fim": "16:00",
-          "inicioISO": "2026-10-28T17:00:00.000Z",
-          "fimISO": "2026-10-28T19:00:00.000Z",
-          "duracaoMinutos": 120
-        }
-      ],
-      "horariosLivres": [
-        {
-          "inicio": "08:00",
-          "fim": "14:00",
-          "inicioISO": "2026-10-28T11:00:00.000Z",
-          "fimISO": "2026-10-28T17:00:00.000Z",
-          "duracaoMinutos": 360
-        },
-        {
-          "inicio": "16:00",
-          "fim": "18:00",
-          "inicioISO": "2026-10-28T19:00:00.000Z",
-          "fimISO": "2026-10-28T21:00:00.000Z",
-          "duracaoMinutos": 120
-        }
-      ]
-    }
-  ]
-}
-```
-
----
-
-### **Caso de Teste 09: Cancelamento Lógico (PATCH / Soft-Delete) e Exclusão Física (DELETE / Hard-Delete)**
-
-- **Objetivo:** Validar tanto o cancelamento preservando histórico quanto a remoção definitiva do registro no Supabase e no Google Calendar.
-
-#### 9.1 Cancelamento Lógico (Soft-Delete):
-- **Requisição:** `PATCH http://localhost:3000/api/reservas/1/cancelar`
-- **Resultado Esperado (200 OK):**
-```json
-{
-  "sucesso": true,
-  "mensagem": "Reserva cancelada com sucesso!"
-}
-```
-
-#### 9.2 Exclusão Permanente (Hard-Delete):
-- **Requisição:** `DELETE http://localhost:3000/api/reservas/1`
-- **Resultado Esperado (200 OK):**
-```json
-{
-  "sucesso": true,
-  "mensagem": "Reserva deletada permanentemente do banco e do Google Calendar!"
-}
-```
-
----
-
-### **Caso de Teste 10: Auditoria Final de Disponibilidade (Próximos 30 Dias)**
-
-- **Objetivo:** Verificar se a listagem de disponibilidade (`GET /api/reservas/disponibilidade`) reflete o cancelamento/exclusão realizados no Caso 09.
-- **Requisição:** `GET http://localhost:3000/api/reservas/disponibilidade`
-- **Resultado Esperado (Sucesso - 200 OK):**
-
-```json
-{
-  "sucesso": true,
-  "quantidade": 0,
-  "dados": []
+  "mensagem": "Conta excluída permanentemente."
 }
 ```

@@ -1,6 +1,6 @@
-# 📅 Sistema de Reservas Acadêmicas, Supabase & Google Calendar
+README.mdMarkdown# 📅 CampusSpace — Sistema de Reservas Acadêmicas, Supabase & Google Calendar
 
-> API RESTful desenvolvida para gerenciar o agendamento de salas acadêmicas com persistência em nuvem via **Supabase (PostgreSQL)**, autenticação de usuários via **JWT (Supabase Auth)**, cálculo de cronograma/taxa de ocupação diária e sincronização automatizada com o **Google Calendar API (v3)**. Conta com validação de choque de horários, rollback transacional em caso de falha externa e modo de simulação local.
+> Sistema completo (API RESTful + Front-end React) desenvolvido para gerenciar o agendamento de salas e laboratórios acadêmicos com persistência em nuvem via **Supabase (PostgreSQL)**, autenticação e controle de perfis via **JWT (Supabase Auth)**, gestão de recursos/equipamentos declarados, bloqueios de exceção (feriados/manutenções), sistema de feedback pós-uso e strikes, cálculo de cronograma diário/semanal/mensal e sincronização individual com a **Google Calendar API (v3)** via **OAuth 2.0**.
 
 ---
 
@@ -13,18 +13,17 @@ Siga os passos abaixo para rodar a aplicação no seu ambiente de desenvolviment
 - **Node.js** (v18 ou superior)
 - **Git**
 - **Projeto no Supabase** (Banco PostgreSQL e Authentication)
-- **Conta no Google Cloud Console** (com a *Google Calendar API* ativada e chave JSON de *Service Account*)
+- **Projeto no Google Cloud Console** (com a *Google Calendar API* ativada e credenciais **OAuth 2.0 Client ID** configuradas)
 
 ### Passo 1: Clonar o repositório e atualizar a branch
 
 Abra o seu terminal e execute:
 
 ```bash
-git clone [https://github.com/usuario/sistema-reservas-api.git](https://github.com/usuario/sistema-reservas-api.git)
-cd sistema-reservas-api
-```
+git clone [https://github.com/Fafazs/gerenciamentoSalaAPI.git](https://github.com/Fafazs/gerenciamentoSalaAPI.git)
+cd gerenciamentoSalaAPI
 
-### Passo 2: Instalar Dependências e Configurar o `.env`
+### Passo 2: Instalar Dependências e Configurar o .env
 
 Instale os pacotes necessários:
 
@@ -32,28 +31,28 @@ Instale os pacotes necessários:
 npm install
 ```
 
-Crie um arquivo chamado `.env` na raiz do projeto contendo as seguintes variáveis:
+Crie um arquivo chamado .env na raiz do projeto contendo as seguintes variáveis:
 
 ```env
 PORT=3000
-GOOGLE_CALENDAR_ID=seu_email_ou_id_da_agenda@gmail.com
 URL_PROJ=[https://seu-projeto.supabase.co](https://seu-projeto.supabase.co)
-API_KEY=sua_chave_service_role_ou_anon_do_supabase
+API_KEY=sua_chave_service_role_do_supabase
 TIMEZONE_OFFSET=-03:00
+FRONTEND_URL=http://localhost:5173
+
+# Integração Google Calendar (OAuth 2.0 por usuário)
+GOOGLE_CLIENT_ID=seu_client_id_do_google.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=seu_client_secret_do_google
+GOOGLE_REDIRECT_URI=http://localhost:3000/api/google/callback
 ```
 
-> **Nota sobre o Google Calendar (`credentials.json`):**
->
-> - **Com integração real:** No Google Cloud Console, ative a **Google Calendar API**, crie uma *Service Account*, baixe a chave JSON, renomeie para `credentials.json` e posicione na pasta esperada pelo projeto. No Google Agenda, compartilhe sua agenda com o `client_email` da Service Account com a permissão **"Fazer alterações nos eventos"**.
-> - **Sem integração (Modo Simulação):** Caso o arquivo `credentials.json` não seja encontrado, a API ativa automaticamente o **Modo Simulação**, gerando identificadores fictícios (`mock_google_id_...`) para permitir testes completos das rotas e do banco de dados sem travar a aplicação.
-
+**Nota sobre a integração com o Google Calendar (OAuth 2.0):** No Google Cloud Console, ative a Google Calendar API, configure a tela de consentimento OAuth (escopo https://www.googleapis.com/auth/calendar.events) e crie uma credencial ID do cliente OAuth 2.0 (Aplicativo da Web).Adicione http://localhost:3000/api/google/callback em URIs de redirecionamento autorizados.Cada usuário conecta ou desconecta sua própria agenda Google diretamente pelo sistema (Header ou página de Perfil). Caso o usuário não tenha o Google Calendar ativo, a reserva continua funcionando normalmente no banco sem travar o agendamento.A variável API_KEY no backend deve utilizar a chave service_role do Supabase para operações administrativas (auth.admin) e sincronização segura de perfis e reservas.
 ### Passo 3: Configurar as Tabelas no Supabase
 
-No painel do Supabase, acesse o **SQL Editor** e execute o script de criação das tabelas (`salas`, `horarios_funcionamento`, `reservas` e `profiles`), conforme detalhado na [Seção 6 (Modelagem do Banco de Dados)](#6-modelagem-do-banco-de-dados).
-
+No painel do Supabase, acesse o SQL Editor e execute os scripts de criação das tabelas (users, salas, horarios_funcionamento, reservas, bloqueios_excecoes, eventos_sincronizados, feedbacks_reservas e strikes), bem como a trigger on_auth_user_created para sincronização automática de auth.users com public.users, conforme detalhado na Seção 6 (Modelagem do Banco de Dados).
 ### Passo 4: Rodar o Servidor
 
-Inicie o servidor de desenvolvimento:
+Inicie o servidor de desenvolvimento da API:
 
 ```bash
 npm run dev
@@ -61,203 +60,107 @@ npm run dev
 npx nodemon index.js
 ```
 
-A API estará disponível em `http://localhost:3000`.
-
----
-
+A API estará disponível em http://localhost:3000/api.
 ## 🛠️ Tecnologias, Frameworks e Bibliotecas
 
-| Tecnologia / Biblioteca | Função no Projeto |
-| :--- | :--- |
-| **Node.js** | Ambiente de execução JavaScript assíncrono no lado do servidor. |
-| **Express.js** | Framework web para estruturação de rotas REST, middlewares e controllers. |
-| **@supabase/supabase-js** | SDK cliente oficial para integração com o banco PostgreSQL em nuvem e autenticação JWT via Supabase Auth. |
-| **googleapis** | SDK oficial do Google para comunicação via HTTPS/OAuth2 com a API do Google Calendar (v3). |
-| **dotenv** | Gerenciamento de variáveis de ambiente para isolamento de chaves sensíveis (`URL_PROJ`, `API_KEY`, `GOOGLE_CALENDAR_ID`). |
-| **morgan** | Middleware de logging HTTP para monitoramento de requisições, status codes e tempo de resposta no terminal. |
-
----
-
+Tecnologia / BibliotecaFunção no ProjetoNode.jsAmbiente de execução JavaScript assíncrono no lado do servidor.Express.jsFramework web para estruturação de rotas REST, middlewares de autenticação/permissão e controllers.@supabase/supabase-jsSDK cliente oficial para integração com o banco PostgreSQL em nuvem, políticas RLS e autenticação JWT via Supabase Auth (auth.admin e sessões).googleapisSDK oficial do Google para autenticação OAuth 2.0 por usuário e sincronização com a API do Google Calendar (v3).corsLiberação controlada de requisições Cross-Origin entre o front-end React e a API Express.dotenvGerenciamento de variáveis de ambiente para isolamento de chaves sensíveis (URL_PROJ, API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, FRONTEND_URL).morganMiddleware de logging HTTP para monitoramento de requisições, status codes e tempo de resposta no terminal.React + Vite + Lucide ReactInterface web responsiva (temas Light/Dark), calendário interativo (TimelineCalendar e CalendarPicker), modais de agendamento/feedback e gestão de perfil.
 ## 📑 Índice
 
-1. [Introdução](#1-introdução)
-2. [Visão Geral do Produto](#2-visão-geral-do-produto)
-3. [Requisitos Funcionais](#3-requisitos-funcionais)
-4. [Requisitos Não Funcionais](#4-requisitos-não-funcionais)
-5. [Engenharia de Software e Arquitetura (Fluxos)](#5-engenharia-de-software-e-arquitetura-fluxos)
-6. [Modelagem do Banco de Dados (Supabase / PostgreSQL)](#6-modelagem-do-banco-de-dados)
-7. [Estratégia de Integração de Dados](#7-estratégia-de-integração-de-dados)
-8. [Gestão de Riscos e Monitoramento](#8-gestão-de-riscos-e-monitoramento)
-9. [Plano de Implementação e Evolução Arquitetural](#9-plano-de-implementação-evolução-arquitetural)
-
----
-
+IntroduçãoVisão Geral do ProdutoRequisitos FuncionaisRequisitos Não FuncionaisEngenharia de Software e Arquitetura (Fluxos)Modelagem do Banco de DadosEstratégia de Integração de DadosGestão de Riscos e MonitoramentoPlano de Implementação (Evolução Arquitetural)
 ## 1. Introdução
 
-Este documento formaliza a especificação de requisitos, a modelagem de dados em nuvem e a arquitetura de integração do sistema de gerenciamento e agendamento de espaços físicos acadêmicos. O projeto soluciona conflitos de ocupação de salas, ausência de visibilidade sobre janelas de horários ociosos e falhas de notificação, estabelecendo uma ponte automatizada entre o banco de dados relacional no **Supabase** e o **Google Calendar**.
-
----
-
+Este documento formaliza a especificação de requisitos, a modelagem relacional em nuvem e a arquitetura de integração do CampusSpace, sistema de gerenciamento e agendamento de salas e laboratórios acadêmicos. O projeto resolve conflitos de ocupação (double-booking), falta de visibilidade sobre equipamentos disponíveis e janelas ociosas, agendamentos indevidos em finais de semana ou feriados e falhas de acompanhamento pós-uso, integrando o banco de dados no Supabase à agenda pessoal de cada usuário no Google Calendar.
 ## 2. Visão Geral do Produto
 
-O projeto consiste em uma API RESTful capaz de autenticar usuários, gerenciar o catálogo de salas e seus expedientes de funcionamento, calcular métricas de ocupação diária e sincronizar reservas diretamente na agenda digital do responsável.
-
+O sistema combina uma API RESTful em Node.js/Express com uma interface web interativa em React, permitindo autenticação completa, controle de perfis (USER — Aluno/Professor — e ADMIN), gestão de salas com categorias e recursos normalizados, validação rigorosa de agendamentos, monitoramento de ocupação em múltiplos períodos e sincronização bidirecional via OAuth 2.0 com o Google Calendar.
 ### 2.1 Objetivo
 
-Automatizar a criação, atualização, cancelamento e consulta de agendamentos de salas acadêmicas, garantindo que os registros persistidos no **Supabase (PostgreSQL)** sejam refletidos de forma síncrona e confiável no **Google Calendar**.
-
+Automatizar todo o ciclo de vida das reservas acadêmicas — cadastro, consulta por dia/semana/mês, declaração obrigatória de equipamentos, edição, cancelamento, exclusão e avaliação pós-uso — garantindo integridade no Supabase (PostgreSQL) e reflexo direto na agenda pessoal do usuário no Google Calendar.
 ### 2.2 Justificativa
 
-A arquitetura unifica a governança do espaço físico com o compromisso virtual do requisitante. O cálculo automatizado de janelas livres e ocupadas evita sobreposições (*double-booking*), impede a exclusão acidental de salas com reservas ativas (integridade referencial) e reduz a taxa de *no-show*.
-
+A plataforma unifica a governança administrativa dos espaços físicos com a autonomia de alunos e professores. Ao bloquear sobreposições de horário, finais de semana, feriados/exceções e usuários com acúmulo de penalidades (strikes), o sistema reduz conflitos operacionais, evita exclusões acidentais de salas com histórico ativo e diminui a taxa de no-show.
 ### 2.3 Sistemas Relacionados e Escopo
 
-#### Sistemas Envolvidos
+**Sistemas Envolvidos**
 
-- **API Central (Node.js + Express):** Orquestra as regras de negócio, validações de horário, cálculo de ocupação e comunicação entre serviços.
-- **Supabase (PostgreSQL + GoTrue Auth):** Plataforma BaaS responsável pela persistência relacional em nuvem, integridade de chaves estrangeiras, políticas de segurança (RLS) e autenticação de usuários via JWT.
-- **Google Calendar API (v3):** Serviço externo acionado via *Service Account* (OAuth 2.0) para criação, atualização (`PATCH`) e remoção (`DELETE`) dos eventos na agenda.
+API Central (Node.js + Express): Orquestra regras de negócio, validações de horário/recursos/exceções, controle de strikes, cálculo de cronogramas (diário e por período) e comunicação com serviços externos.Front-end Web (React + Vite): Dashboard com visão diária, semanal e mensal, seletor de data customizado com destaque visual para finais de semana e feriados, painel de agendamentos com paginação, gerenciamento administrativo de salas e gestão de perfil.Supabase (PostgreSQL + GoTrue Auth): Plataforma BaaS responsável pela persistência relacional em nuvem, integridade referencial, políticas de segurança (RLS), triggers de sincronização de usuários e autenticação JWT (incluindo recuperação e redefinição de senha).Google Calendar API (v3 — OAuth 2.0): Serviço externo acionado com os tokens individuais do usuário autenticado para criação (insert), atualização (patch) e remoção (delete) de eventos em sua agenda pessoal.
+**Escopo Negativo**
 
-#### Escopo Negativo
-
-- **Gestão Financeira:** Não há tarifação ou cobrança financeira pelo uso das salas.
-- **Controle de Patrimônio Móvel Individual:** O foco é o agendamento do espaço físico e seus recursos fixos agregados.
-
----
-
+Gestão Financeira: Não há tarifação ou cobrança financeira pelo uso das salas.Controle de Estoque Consumível: O sistema controla a declaração dos equipamentos fixos cadastrados em cada sala, sem gerenciamento de almoxarifado ou baixa de insumos.
 ## 3. Requisitos Funcionais
 
-| ID | Descrição | Prioridade |
-| :--- | :--- | :--- |
-| **RF001** | **Consulta de Disponibilidade (30 Dias):** Listar todas as reservas ativas agendadas para os próximos 30 dias relacionando com o nome da sala no Supabase. | Essencial |
-| **RF002** | **Criação de Reserva e Sincronização:** Validar dados, persistir a reserva como `PENDENTE` no Supabase, criar o evento no Google Calendar e confirmar o status como `CONFIRMADO` (com rollback automático em caso de falha externa). | Essencial |
-| **RF003** | **Atualização de Reserva:** Permitir alterar sala, título, início e fim de uma reserva existente, validando conflitos e atualizando o evento via `PATCH` no Google Calendar. | Importante |
-| **RF004** | **Cancelamento e Exclusão (Soft e Hard Delete):** Permitir o cancelamento lógico (`PATCH /:id/cancelar` mudando status para `CANCELADO`) ou a exclusão física (`DELETE /:id`), removendo o evento correspondente do Google Calendar em ambos os casos. | Essencial |
-| **RF005** | **Validação de Conflito de Horário (Overlap):** Impedir que uma mesma sala receba agendamentos com interseção de horário (`inicio < novoFim` e `fim > novoInicio`) para reservas não canceladas. | Essencial |
-| **RF006** | **Listagem de Salas:** Retornar todas as salas cadastradas no banco ordenadas por ID. | Essencial |
-| **RF007** | **Cadastro de Salas:** Permitir a criação de novas salas validando nome e capacidade numérica maior que zero. | Essencial |
-| **RF008** | **Exclusão Segura de Salas:** Remover salas pelo ID, bloqueando a exclusão caso existam reservas vinculadas (tratamento de *Foreign Key Constraint* `23503`). | Importante |
-| **RF009** | **Cronograma Diário e Taxa de Ocupação:** Cruzar a grade de `horarios_funcionamento` da sala com as reservas do dia para retornar os intervalos livres, intervalos ocupados e a porcentagem exata de ocupação. | Importante |
-| **RF010** | **Autenticação de Usuários (Signup / Login):** Permitir o registro e login de usuários via Supabase Auth, emitindo token JWT (`access_token`) e validando rotas protegidas via `authMiddleware`. | Essencial |
-
----
-
+IDDescriçãoPrioridadeRF001Consulta de Disponibilidade (30 Dias) e Listagem Geral: Listar reservas ativas dos próximos 30 dias (/disponibilidade) e o histórico formatado de reservas (/reservas) com sala, categoria, responsável e itens declarados.EssencialRF002Criação de Reserva e Sincronização OAuth2: Validar sala ativa, declaração obrigatória de equipamentos, bloqueio de finais de semana/feriados, limite de strikes e conflitos; persistir no Supabase e sincronizar com o Google Calendar do usuário quando ativo, registrando em eventos_sincronizados.EssencialRF003Atualização de Reserva: Permitir ao dono da reserva ou administrador alterar sala, título, descrição, itens e horários, revalidando regras de data/conflito e atualizando o evento via PATCH no Google Calendar.ImportanteRF004Cancelamento e Exclusão (Soft e Hard Delete): Permitir cancelamento lógico (PATCH /:id/cancelar alterando status para CANCELADO) ou exclusão definitiva (DELETE /:id), removendo o evento correspondente no Google Calendar e atualizando o histórico de sincronização.EssencialRF005Validação de Conflitos, Finais de Semana e Bloqueios: Impedir sobreposição de horários (inicio < novoFim e fim > novoInicio), agendamentos aos sábados/domingos e reservas durante feriados ou manutenções cadastradas em bloqueios_excecoes.EssencialRF006Listagem e Gestão de Salas: Listar, cadastrar, editar e gerenciar salas com nome, categoria, capacidade, status (ativa) e lista normalizada de recursos.EssencialRF007Exclusão Segura de Salas: Remover salas pelo ID (restrito a ADMIN), bloqueando a exclusão caso existam reservas vinculadas (tratamento de Foreign Key Constraint 23503).ImportanteRF008Cronograma Diário e Por Período (Semana/Mês): Cruzar horarios_funcionamento, reservas e bloqueios_excecoes para gerar grade horária por blocos de 1 hora com taxa percentual de ocupação (/cronograma) e visão agrupada por dia para semana e mês (/cronograma-periodo).ImportanteRF009Autenticação Completa e Gestão de Perfil: Suportar cadastro (signup), login (login), sessão atual (me), recuperação de senha por e-mail (forgot-password), redefinição (reset-password), edição de nome, troca de senha e exclusão definitiva da conta com limpeza em cascata.EssencialRF010Integração Individual com Google Calendar: Gerar URL de consentimento OAuth 2.0 (/google/auth-url), processar callback salvando tokens no perfil do usuário (/google/callback), exibir indicador visual no Header e permitir desconexão (/google/desconectar).ImportanteRF011Feedback Pós-Uso e Controle de Strikes: Identificar reservas pendentes de avaliação pós-uso (/pendentes-feedback) e contabilizar strikes ativos, bloqueando novas reservas para usuários não-admin que atingirem 3 strikes ativos ou estiverem com bloqueado_reservas = true.Importante
 ## 4. Requisitos Não Funcionais
 
-| Categoria | ID | Descrição |
-| :--- | :--- | :--- |
-| **Desempenho** | **RNF-DE01** | **Tempo de Resposta e Paralelismo:** Consultas compostas (como o cronograma diário) utilizam `Promise.all` no Supabase para responder em menos de 3 segundos. |
-| **Arquitetura** | **RNF-AR01** | **Persistência Relacional em Nuvem:** O sistema utiliza PostgreSQL gerenciado pelo Supabase com índices otimizados para busca de intervalos temporais. |
-| **Segurança** | **RNF-SE01** | **Isolamento de Credenciais e RLS:** Chaves do Supabase (`API_KEY`), credenciais do Google (`credentials.json`) e tokens JWT são processados estritamente no backend. |
-| **Confiabilidade** | **RNF-CF01** | **Consistência Transacional:** Caso a API do Google Calendar falhe durante a criação (`502 Bad Gateway`), a API desfaz o agendamento recém-criado no Supabase automaticamente. |
-
----
-
+CategoriaIDDescriçãoDesempenhoRNF-DE01Tempo de Resposta e Paralelismo: Consultas compostas (cronograma diário, cronograma por período e carregamento inicial do dashboard) utilizam Promise.all para responder de forma ágil.ArquiteturaRNF-AR01Persistência Relacional em Nuvem: PostgreSQL gerenciado pelo Supabase com chaves estrangeiras, triggers automáticas (on_auth_user_created) e consultas otimizadas por intervalo temporal.SegurançaRNF-SE01Isolamento de Credenciais, JWT e RLS: Chaves service_role, segredos OAuth2 do Google e tokens de acesso/refresh são manipulados exclusivamente no backend, com rotas protegidas por authMiddleware e controle de papel (ADMIN / USER).ConfiabilidadeRNF-CF01Resiliência na Sincronização Externa: Falhas pontuais na API do Google Calendar são isoladas em try/catch e registradas com status_sync = 'ERRO' em eventos_sincronizados, evitando indisponibilidade no agendamento local.UsabilidadeRNF-US01Interface Adaptativa e Feedback Claro: Suporte a temas Light/Dark, seletor de data customizado, toggle de visibilidade de senha (Eye/EyeOff), indicador de status do Google Calendar no cabeçalho e mensagens amigáveis para cada regra de negócio.
 ## 5. Engenharia de Software e Arquitetura (Fluxos)
 
-### 1. `POST /api/auth/signup` e `POST /api/auth/login` — Autenticação
-- **Função:** Registra usuários no Supabase Auth (sincronizando com a tabela `public.profiles` via Trigger) e realiza login retornando o token JWT de sessão.
+1. /api/auth/* — Autenticação, Recuperação e PerfilFluxo:POST /api/auth/signup cria o usuário via supabase.auth.admin.createUser (e-mail já confirmado) e sincroniza a linha em public.users (também garantida pela trigger on_auth_user_created).POST /api/auth/login valida credenciais, garante a existência do perfil em public.users via upsert, consulta strikes ativos e retorna o token JWT e o objeto user.GET /api/auth/me retorna o estado atualizado do usuário autenticado (incluindo googleCalendarAtivo e strikesAtivos).POST /api/auth/forgot-password e POST /api/auth/reset-password conduzem a recuperação e redefinição de senha via link enviado ao front-end.PUT /api/auth/profile, PUT /api/auth/password e DELETE /api/auth/account permitem atualizar o nome (mantendo e-mail e cargo protegidos), alterar senha e excluir a conta limpando vínculos (google_tokens, strikes, feedbacks_reservas, reservas, public.users e auth.users).
 
-### 2. `GET /api/salas`, `POST /api/salas` e `DELETE /api/salas/:id` — Gestão de Salas
-- **Função:** Gerencia o catálogo físico de salas no Supabase. Na exclusão (`DELETE`), intercepta erros de integridade referencial (`code: 23503`) caso a sala possua reservas vinculadas, retornando `400 Bad Request` amigável.
+2. /api/google/* — Conexão OAuth 2.0 com Google CalendarFluxo:GET /api/google/auth-url gera a URL oficial de autorização OAuth 2.0 do Google associada ao userId autenticado (state).GET /api/google/callback troca o code pelos tokens (access_token, refresh_token, expiry), grava em public.users ativando google_calendar_ativo = true e redireciona para o FRONTEND_URL com ?google=connected.DELETE /api/google/desconectar remove os tokens e desativa google_calendar_ativo.
 
-### 3. `GET /api/reservas/disponibilidade` — Reservas dos Próximos 30 Dias
-- **Função:** Consulta no Supabase todas as reservas com status diferente de `CANCELADO` nos próximos 30 dias, fazendo `JOIN` automático (`select('*, salas(nome)')`) para retornar o `nomeSala`.
+3. /api/salas — Gestão do Catálogo de SalasFluxo: Gerencia salas com nome, categoria, capacidade, recursos (array normalizado) e ativa. Na exclusão (DELETE /api/salas/:id), intercepta violações de integridade referencial (code: 23503) quando há reservas associadas.
 
-### 4. `GET /api/reservas/cronograma?data=YYYY-MM-DD` — Cronograma e Taxa de Ocupação
-- **Função:** Cruza o expediente da sala no dia da semana consultado (`horarios_funcionamento`) com as reservas ativas do dia.
-- **Fluxo:** Calcula os minutos totais de expediente, percorre a linha do tempo identificando lacunas (`horariosLivres`) e blocos reservados (`horariosOcupados`), e retorna a `taxaOcupacaoPercentual` de cada sala.
+4. /api/reservas/cronograma e /api/reservas/cronograma-periodo — Agenda e OcupaçãoFluxo:GET /api/reservas/cronograma?data=YYYY-MM-DD cruza horarios_funcionamento, reservas e bloqueios_excecoes, dividindo o expediente em blocos de 1 hora (🟢 Livre, 🔴 Ocupado ou ⛔ Bloqueado) e calculando taxaOcupacaoPercentual.GET /api/reservas/cronograma-periodo?inicio=YYYY-MM-DD&fim=YYYY-MM-DD agrupa reservas e bloqueios por dia para alimentar as abas Semana, Mês e o calendário customizado.
 
-### 5. `POST /api/reservas` — Criação Sincronizada com Rollback
-- **Fluxo:**
-  1. Valida presença dos campos, formato de e-mail via Regex e coerência cronológica (`fim > inicio`).
-  2. Verifica existência da sala (`404 Not Found` se inexistente) e checa conflitos de horário no Supabase (`409 Conflict` se houver sobreposição).
-  3. Insere a reserva no Supabase com status `PENDENTE`.
-  4. Aciona `calendar.events.insert` na API do Google Calendar (ou gera ID mockado se em Modo Simulação).
-  5. **Se o Google falhar:** Executa `ReservaModel.deletar(reservaId)` para desfazer o registro local e retorna `502 Bad Gateway`.
-  6. **Se o Google confirmar:** Atualiza o registro no Supabase com o `googleEventId` e muda o status para `CONFIRMADO`, retornando `201 Created`.
+5. POST /api/reservas — Criação Validada e SincronizadaFluxo:Valida campos obrigatórios, declaração de ao menos um item em itensDeclarados, ordem cronológica (fim > inicio) e bloqueia sábados e domingos no fuso America/Fortaleza.Verifica se o usuário (não-admin) está bloqueado ou possui >= 3 strikes ativos (403 Forbidden).Valida se a sala existe (404), está ativa (400) e se todos os itens declarados pertencem a sala.recursos ou são 'Apenas espaço físico / mesas' (400).Checa bloqueios_excecoes (409 Conflict) e conflitos de horário (409 Conflict).Persiste a reserva como PENDENTE, sincroniza o evento no Google Calendar do usuário (se conectado) registrando em eventos_sincronizados, e confirma a reserva (CONFIRMADO), retornando 201 Created.
 
-### 6. `PUT /api/reservas/:id` — Atualização Bidirecional
-- **Fluxo:** Verifica existência da reserva, valida se o novo horário não conflita com reservas de terceiros (ignorando o próprio ID), envia um `calendar.events.patch` ao Google Calendar e atualiza os dados no Supabase.
-
-### 7. `PATCH /api/reservas/:id/cancelar` (Soft-Delete) e `DELETE /api/reservas/:id` (Hard-Delete)
-- **Fluxo:** Localiza a reserva pelo ID, remove o evento correspondente na agenda do Google Calendar (`calendar.events.delete`) e executa a baixa no Supabase (alterando o status para `CANCELADO` no `PATCH`, ou removendo a linha definitivamente no `DELETE`).
-
----
-
+6. PUT /api/reservas/:id, PATCH /api/reservas/:id/cancelar e DELETE /api/reservas/:idFluxo: Validam se o requisitante é o dono da reserva ou ADMIN (403 Forbidden caso contrário). No PUT, revalidam fim de semana, bloqueios e conflitos e executam events.patch no Google Calendar. No PATCH /cancelar (Soft-Delete) e DELETE (Hard-Delete), removem o evento da agenda Google do responsável e atualizam/excluem o registro no Supabase.
 ## 6. Modelagem do Banco de Dados
 
-O banco de dados utiliza **PostgreSQL** no **Supabase**, estruturado em quatro entidades relacionais para garantir controle de acesso, cadastro de salas, grade de horários de expediente e reservas:
-
-### 6.1 Tabela: `public.salas`
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| **`id`** | `BIGINT` | **PK**, Identity | Identificador único da sala. |
-| **`nome`** | `TEXT` | `NOT NULL` | Nome ou identificação da sala (ex: "Sala de Reunião Alpha"). |
-| **`capacidade`** | `INTEGER` | `NOT NULL`, `> 0` | Lotação máxima permitida na sala. |
-| **`recursos`** | `TEXT[]` | Default `{}` | Lista de equipamentos disponíveis (ex: Projetor, TV). |
-| **`ativa`** | `BOOLEAN` | Default `TRUE` | Indica se a sala está operacional para agendamentos. |
-| **`criadoEm`** | `TIMESTAMPTZ` | Default `NOW()` | Data/hora de criação do registro. |
-
-### 6.2 Tabela: `public.horarios_funcionamento`
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| **`id`** | `BIGINT` | **PK**, Identity | Identificador único da regra de horário. |
-| **`salaId`** | `BIGINT` | **FK** (`salas.id`) `CASCADE` | Sala à qual o horário pertence. |
-| **`diaSemana`** | `SMALLINT` | `BETWEEN 0 AND 6` | Dia da semana (`0` = Domingo, `1` = Segunda ... `6` = Sábado). |
-| **`horaAbertura`** | `TIME` | Default `'08:00:00'` | Horário de abertura da sala no respectivo dia. |
-| **`horaFechamento`** | `TIME` | Default `'18:00:00'` | Horário de fechamento da sala no respectivo dia. |
-
-### 6.3 Tabela: `public.reservas`
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| **`id`** | `BIGINT` | **PK**, Identity | Identificador único da reserva. |
-| **`salaId`** | `BIGINT` | **FK** (`salas.id`) `RESTRICT` | Sala reservada (impede exclusão da sala se houver reserva). |
-| **`userId`** | `UUID` | **FK** (`auth.users.id`) | Referência opcional ao usuário autenticado criador da reserva. |
-| **`emailResponsavel`** | `TEXT` | `NOT NULL` | E-mail do responsável pelo agendamento. |
-| **`titulo`** | `TEXT` | Nullable | Título do evento/reunião sincronizado com o Google Calendar. |
-| **`descricao`** | `TEXT` | Nullable | Descrição ou pauta da reserva. |
-| **`inicio`** | `TIMESTAMPTZ` | `NOT NULL` | Data e hora de início em formato ISO 8601. |
-| **`fim`** | `TIMESTAMPTZ` | `NOT NULL`, `fim > inicio` | Data e hora de término em formato ISO 8601. |
-| **`status`** | `TEXT` | `PENDENTE`, `CONFIRMADO`, `CANCELADO` | Estado atual do ciclo de vida da reserva. |
-| **`googleEventId`** | `TEXT` | Nullable | ID oficial gerado pelo Google Calendar ou `mock_google_id_...`. |
-| **`criadoEm`** | `TIMESTAMPTZ` | Default `NOW()` | Timestamp de registro da reserva. |
-
-### 6.4 Tabela: `public.profiles`
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| **`id`** | `UUID` | **PK**, **FK** (`auth.users.id`) | ID espelhado automaticamente via Trigger do Supabase Auth. |
-| **`email`** | `TEXT` | `UNIQUE NOT NULL` | E-mail do usuário cadastrado. |
-| **`nome`** | `TEXT` | Nullable | Nome do usuário. |
-| **`cargo`** | `TEXT` | Nullable | Função ou vínculo acadêmico. |
-
----
-
+O banco de dados utiliza PostgreSQL no Supabase, estruturado em oito entidades relacionais para suportar usuários, catálogo de salas, expedientes, reservas, exceções/feriados, sincronização com Google Calendar, feedbacks e controle de strikes:
+### 6.1 Tabela: public.usersColunaTipoRestriçõesDescriçãoidUUIDPK, FK (auth.users.id)ID sincronizado automaticamente via trigger on_auth_user_created.emailTEXTNOT NULLE-mail institucional/pessoal do usuário.nomeTEXTNullableNome completo do usuário.roleTEXTNOT NULL, Default 'USER'Perfil de acesso no backend (USER ou ADMIN).google_calendar_ativoBOOLEANNOT NULL, Default falseIndica se o usuário conectou sua agenda Google.google_access_tokenTEXTNullableToken OAuth 2.0 de acesso à Google Calendar API.google_refresh_tokenTEXTNullableToken OAuth 2.0 para renovação automática de sessão Google.google_token_expiryTIMESTAMPTZNullableData/hora de expiração do token de acesso Google.bloqueado_reservasBOOLEANNOT NULL, Default falseBloqueio manual/administrativo para novas reservas.createdAtTIMESTAMPTZDefault NOW()Data/hora de criação do perfil.
+### 6.2 Tabela: public.salasColunaTipoRestriçõesDescriçãoidBIGINTPK, IdentityIdentificador único da sala.nomeTEXTNOT NULLNome da sala ou laboratório (ex: "Sala de Reunião Alpha").categoriaTEXTNullableClassificação do espaço (ex: Laboratório, Auditório, Reunião).capacidadeINTEGERNOT NULL, > 0Lotação máxima permitida.recursosTEXT[]Default {}Lista normalizada de equipamentos disponíveis na sala.ativaBOOLEANDefault TRUEIndica se a sala está habilitada para agendamentos.criadoEmTIMESTAMPTZDefault NOW()Data/hora de cadastro da sala.
+### 6.3 Tabela: public.horarios_funcionamentoColunaTipoRestriçõesDescriçãoidBIGINTPK, IdentityIdentificador único da regra de expediente.salaIdBIGINTFK (salas.id) CASCADESala à qual o expediente pertence.diaSemanaSMALLINTBETWEEN 0 AND 6Dia da semana (0 = Domingo ... 6 = Sábado).horaAberturaTIMEDefault '08:00:00'Horário de abertura da sala no dia.horaFechamentoTIMEDefault '18:00:00'Horário de fechamento da sala no dia.
+### 6.4 Tabela: public.reservasColunaTipoRestriçõesDescriçãoidBIGINTPK, IdentityIdentificador único da reserva.salaIdBIGINTFK (salas.id) RESTRICTSala reservada (impede exclusão da sala com reservas vinculadas).userIdUUIDFK (public.users.id) SET NULLUsuário criador da reserva.emailResponsavelTEXTNOT NULLE-mail do responsável pelo agendamento.tituloTEXTNullableTítulo da atividade/reunião.descricaoTEXTNullableDescrição detalhada e resumo dos itens declarados.itens_declaradosTEXT[] / JSONBDefault {}Equipamentos declarados obrigatoriamente pelo solicitante.inicioTIMESTAMPTZNOT NULLData/hora de início em ISO 8601.fimTIMESTAMPTZNOT NULL, fim > inicioData/hora de término em ISO 8601.statusTEXTPENDENTE, CONFIRMADO, CANCELADOEstado atual da reserva.googleEventIdTEXTNullableID do evento criado no Google Calendar.feedback_enviadoBOOLEANDefault falseIndica se o feedback pós-uso já foi respondido.criadoEmTIMESTAMPTZDefault NOW()Timestamp de criação do registro.
+### 6.5 Tabela: public.bloqueios_excecoesColunaTipoRestriçõesDescriçãoidBIGINTPK, IdentityIdentificador do bloqueio.salaIdBIGINTFK (salas.id), NullableSala específica bloqueada ou NULL para bloqueio global (ex: feriado nacional).tipoTEXTNOT NULLCategoria do bloqueio (ex: FERIADO, MANUTENCAO, EVENTO).motivoTEXTNullableJustificativa exibida ao usuário no cronograma e na tentativa de reserva.inicioTIMESTAMPTZNOT NULLInício da janela de bloqueio.fimTIMESTAMPTZNOT NULLTérmino da janela de bloqueio.
+### 6.6 Tabela: public.eventos_sincronizadosColunaTipoRestriçõesDescriçãoidBIGINTPK, IdentityIdentificador do registro de sincronização.reserva_idBIGINTFK (reservas.id) CASCADEReserva vinculada ao evento externo.user_idUUIDFK (public.users.id) CASCADEUsuário dono da agenda Google sincronizada.google_event_idTEXTNOT NULLID do evento retornado pela Google Calendar API.google_calendar_idTEXTDefault 'primary'Agenda de destino no Google Calendar.status_syncTEXTSINCRONIZADO, ATUALIZADO, DELETADO, ERROEstado da última operação de sincronização.
+### 6.7 Tabelas: public.feedbacks_reservas e public.strikespublic.feedbacks_reservas: Armazena as avaliações obrigatórias enviadas pelos usuários após o término da reserva (reservaId, userId, condições da sala/equipamentos e observações).public.strikes: Registra penalidades por no-show ou descumprimento de regras (userId, status como ATIVO ou ABONADO, motivo e data). Ao acumular 3 strikes ativos, o usuário é impedido de criar novas reservas até regularização.
 ## 7. Estratégia de Integração de Dados
 
-- **Sincronização Transacional (Two-Step Verification):** A reserva nasce no Supabase com status `PENDENTE`. Somente após o retorno `200 OK` da API do Google Calendar contendo o `data.id` é que o registro local recebe o `googleEventId` e transita para `CONFIRMADO`.
-- **Padronização Temporal (ISO 8601 & Fuso Horário):** Todas as entradas de data/hora são convertidas e validadas em UTC/ISO 8601 (`.toISOString()`) antes da persistência e da checagem de conflitos, enquanto a exibição de relatórios de cronograma formata os horários para o fuso local (`America/Fortaleza` / `-03:00`).
-- **Sanitização e Validação Prévia:** Antes de abrir conexão com o banco ou com a API externa do Google, os Controllers validam tipos numéricos, formato de e-mail via expressão regular e integridade de intervalos (`dataFim > dataInicio`).
-
----
-
+Sincronização Individual via OAuth 2.0: Cada usuário autoriza sua própria conta Google. Os tokens são mantidos com segurança em public.users, renovados automaticamente pelo cliente OAuth2 da googleapis e auditados na tabela eventos_sincronizados.Sincronização Automática Auth ↔ Banco (on_auth_user_created): Uma trigger PostgreSQL com SECURITY DEFINER e um upsert de segurança no login/sessão garantem que todo usuário autenticado no Supabase Auth possua perfil consistente em public.users, prevenindo erros de chave estrangeira (23503).Padronização Temporal (ISO 8601 & Fuso America/Fortaleza): Todas as datas são persistidas em UTC/ISO 8601 (.toISOString()) e convertidas para o fuso -03:00 (America/Fortaleza) nas validações de dia da semana (bloqueio de sábado/domingo) e na montagem dos cronogramas.Sanitização e Validação em Camadas: Front-end e Controllers validam obrigatoriedade de equipamentos, intervalos horários, bloqueios de exceção, sobreposição de reservas e permissões (ADMIN vs. dono do recurso) antes de persistir dados.
 ## 8. Gestão de Riscos e Monitoramento
 
-- **Mitigação de Falha Externa (Rollback Automático):** Caso a API do Google Calendar esteja indisponível, sem permissão na agenda ou com a chave inválida, o bloco `catch (googleError)` aciona imediatamente `await ReservaModel.deletar(reservaId)`, evitando que a sala fique travada indevidamente no banco de dados e retornando `502 Bad Gateway` com o detalhe técnico.
-- **Governança de Acesso no Banco (RLS vs. Service Role):** O backend opera como *API Gateway* confiável autenticando-se no Supabase ou aplicando políticas explícitas de *Row Level Security (RLS)* para as roles `anon` e `authenticated`.
-- **Observabilidade:** Todas as rotas são monitoradas em tempo real pelo middleware `morgan('dev')`, exibindo método, rota, status HTTP e latência em milissegundos.
-
----
-
+Isolamento de Falhas Externas (Google Calendar): Todas as chamadas à Google Calendar API (getCalendarClientParaUsuario, events.insert, events.patch, events.delete) são encapsuladas em blocos try/catch dedicados. Se o token expirar ou a API externa oscilar, a reserva no Supabase não é perdida e o status de sincronização é registrado como ERRO.Governança de Acesso (RLS + Service Role + Middleware): Políticas de Row Level Security protegem as tabelas no Supabase enquanto o backend atua como gateway autenticado via service_role, validando JWTs e permissões de dono/administrador em cada rota.Integridade na Exclusão de Contas e Salas: A exclusão de salas bloqueia remoções com reservas vinculadas (23503), enquanto a exclusão definitiva de conta realiza limpeza ordenada de google_tokens, strikes, feedbacks_reservas, reservas, public.users e auth.users.Observabilidade: Logs estruturados de erro nos controllers e monitoramento HTTP em tempo real via morgan('dev').
 ## 9. Plano de Implementação (Evolução Arquitetural)
 
-### Entregas Concluídas nesta Versão:
-- [x] Migração completa do banco local SQLite para **Supabase (PostgreSQL em nuvem)**.
-- [x] Implementação de autenticação de usuários (`signup` e `login`) via **Supabase Auth** e `authMiddleware` JWT.
-- [x] Criação da entidade relacional `horarios_funcionamento` e do algoritmo de **Cronograma Diário (`GET /api/reservas/cronograma`)** com cálculo de minutos livres, ocupados e taxa percentual de ocupação.
-- [x] Integração real com **Google Calendar API v3** via *Service Account* com suporte a criação (`insert`), atualização (`patch`) e exclusão (`delete`).
+### Checklist Completa de Funcionalidades Implementadas:
 
+#### 🔐 Autenticação, Segurança e Perfil
+
+- [x] Cadastro de usuários (POST /api/auth/signup) com seleção de perfil acadêmico (ALUNO, PROFESSOR, ADMIN).
+- [x] Login com emissão de token JWT (POST /api/auth/login), opção "Lembrar último e-mail" e proteção de rotas privadas/admin no front-end.
+- [x] Consulta de sessão ativa (GET /api/auth/me) com sincronização automática de perfil e contagem de strikes.
+- [x] Fluxo completo de recuperação (POST /api/auth/forgot-password) e redefinição de senha (POST /api/auth/reset-password).
+- [x] Página de Perfil com edição de nome (PUT /api/auth/profile), campos de e-mail/cargo protegidos contra edição e atualização de senha (PUT /api/auth/password).
+- [x] Exclusão definitiva de conta (DELETE /api/auth/account) protegida por modal de confirmação e limpeza segura de vínculos.
+- [x] Trigger PostgreSQL (on_auth_user_created) e políticas RLS no Supabase para sincronização entre auth.users e public.users.
+#### 🏛️ Gestão de Salas e Recursos
+
+- [x] Listagem, criação, edição e remoção de salas (/api/salas) com suporte a categoria, capacidade, status ativa e lista normalizada de recursos.
+- [x] Bloqueio de exclusão de salas com reservas vinculadas (tratamento de Foreign Key 23503).
+- [x] Gestão de expedientes por dia da semana (horarios_funcionamento) e exceções/feriados (bloqueios_excecoes).
+#### 📅 Reservas, Cronograma e Regras de Negócio
+
+- [x] Criação de reservas (POST /api/reservas) com declaração obrigatória de itens/equipamentos da sala ou "Apenas espaço físico / mesas".
+- [x] Validação automática de conflito de horários (overlap), bloqueio de finais de semana (sábado e domingo) e bloqueio de feriados/exceções.
+- [x] Atualização de reservas (PUT /api/reservas/:id), cancelamento lógico (PATCH /api/reservas/:id/cancelar) e exclusão definitiva (DELETE /api/reservas/:id) com controle de permissão (dono ou ADMIN).
+- [x] Cronograma diário em blocos de 1 hora com cálculo de taxa de ocupação percentual (GET /api/reservas/cronograma).
+- [x] Cronograma por período (GET /api/reservas/cronograma-periodo) alimentando as visualizações Dia, Semana e Mês.
+- [x] Listagem geral formatada (GET /api/reservas) e disponibilidade dos próximos 30 dias (GET /api/reservas/disponibilidade).
+- [x] Sistema de feedback obrigatório pós-uso (GET /api/reservas/pendentes-feedback e FeedbackObrigatorioModal) e bloqueio automático por acúmulo de strikes (limite de 3 strikes ativos).
+#### 📆 Integração Google Calendar (OAuth 2.0)
+
+- [x] Fluxo OAuth 2.0 individual por usuário (GET /api/google/auth-url, GET /api/google/callback, DELETE /api/google/desconectar).
+- [x] Sincronização automática de criação, atualização e remoção de eventos na agenda pessoal do usuário com auditoria em eventos_sincronizados.
+- [x] Indicador visual em tempo real no Header (Calendar ativo / Calendar off) refletindo o status da conexão.
+#### 🎨 Interface Web (Front-end React)
+
+- [x] Dashboard completo com KPIs, filtro "Todas as Reservas / Minhas Reservas", lista paginada de agendamentos e transições suaves entre rotas.
+- [x] Seletor de data customizado (CalendarPicker) no Dashboard e no ReservaModal com destaque para finais de semana e feriados.
+- [x] Componente reutilizável PasswordInput com ícone Eye/EyeOff (lucide-react) e suporte completo a temas Light / Dark.
 ### Próximos Passos (Roadmap Futuro):
-- [ ] **Webhooks Bidirecionais:** Receber notificações *push* do Google Calendar quando um evento for alterado diretamente pelo aplicativo do Google.
-- [ ] **Front-end Interativo:** Dashboard visual consumindo o endpoint `/api/reservas/cronograma` para exibição gráfica das barras de ocupação por sala.
-- [ ] **Containerização (Docker):** Empacotamento da API em containers para deploy contínuo em nuvem (Render/Railway/AWS).
+
+- [ ] Webhooks Bidirecionais: Receber notificações push do Google Calendar quando um evento for editado diretamente pelo aplicativo do Google.
+- [ ] Relatórios Exportáveis (PDF/CSV): Exportação de métricas mensais de ocupação por categoria de sala para a coordenação acadêmica.
+- [ ] Containerização e Deploy Contínuo (Docker / CI-CD): Empacotamento da API e do front-end para publicação automatizada em nuvem.
